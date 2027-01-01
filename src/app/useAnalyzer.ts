@@ -5,7 +5,7 @@ import { missingFollowers } from '../core/lists';
 import { emptyCheckpoint, runScan, type Checkpoint } from '../core/scan';
 import type { Account, LostFollower, ProfileDetails, Scan } from '../core/types';
 import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outcome } from '../core/unfollow';
-import { chromeGateway } from '../platform/chromeGateway';
+import { chromeGateway, traces } from '../platform/chromeGateway';
 import { demoGateway } from '../platform/demoGateway';
 import { isExtension } from '../platform/env';
 import { showWorking } from '../platform/host';
@@ -92,6 +92,7 @@ export function useAnalyzer() {
         setProfiles(savedProfiles ?? {});
         setUsedToday(used);
       }
+      traces.unshift(...((await load('traces')) ?? []));
       setReady(true);
     })();
   }, [showKept, showLost, showScan]);
@@ -157,6 +158,7 @@ export function useAnalyzer() {
       return false;
     } finally {
       control.current = null;
+      await save('traces', traces);
       setProgress(null);
       setCanResume((checkpoint.current?.followers.accounts.length ?? 0) > 0);
     }
@@ -199,6 +201,7 @@ export function useAnalyzer() {
     } finally {
       control.current = null;
       setChecking(null);
+      await save('traces', traces);
     }
   }, [showLost, showScan]);
 
@@ -272,6 +275,15 @@ export function useAnalyzer() {
   );
   const check = useCallback(() => alone(startCheck), [alone, startCheck]);
   const unfollow = useCallback((batch: Batch, accounts: Account[]) => alone(() => startUnfollow(batch, accounts)), [alone, startUnfollow]);
+
+  // Accounts left open by an earlier run or an older version are settled without waiting for a click.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!ready || resumed.current) return;
+    resumed.current = true;
+    const saved = scanRef.current;
+    if (saved && saved.following.some((account) => followStatus(saved)(account.id) === 'unknown')) void check();
+  }, [check, ready]);
 
   const stop = useCallback(() => control.current?.abort(), []);
 

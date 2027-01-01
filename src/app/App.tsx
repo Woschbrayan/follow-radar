@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toCsv } from '../core/csv';
+import { report } from '../core/diagnostics';
 import { estimateFake, SUSPICIOUS_FROM } from '../core/fake';
 import { search } from '../core/lists';
 import { isSort, nextSort, SORT_LABELS, sortAccounts, type Sort } from '../core/sort';
@@ -8,9 +9,11 @@ import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
 import { AccountTable } from './AccountTable';
 import { Avatar } from './Avatar';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DiagnosticsDialog } from './DiagnosticsDialog';
 import { FakeDialog } from './FakeDialog';
 import { Icon } from './icons';
 import { ScanView } from './ScanView';
+import { traces } from '../platform/chromeGateway';
 import { isExtension } from '../platform/env';
 import { toggleModal } from '../platform/host';
 import { load, save } from '../platform/storage';
@@ -35,6 +38,7 @@ export function App() {
   const [view, setView] = useState<View>('following');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [explained, setExplained] = useState<Account | null>(null);
   const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
 
@@ -60,11 +64,11 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!isExtension || pending || explained) return;
+    if (!isExtension || pending || explained || diagnostics) return;
     const close = (event: KeyboardEvent) => event.key === 'Escape' && void toggleModal();
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [pending, explained]);
+  }, [pending, explained, diagnostics]);
 
   if (!analyzer.ready) return null;
 
@@ -83,6 +87,23 @@ export function App() {
   const fakeFollowers = lists.fakes.filter((account) => followers.has(account.id)).length;
   const fakeShare = followers.size ? Math.round((fakeFollowers / followers.size) * 100) : 0;
   const removable = (accounts: Account[]) => accounts.filter((account) => !kept.has(account.id));
+
+  const showDiagnostics = () =>
+    setDiagnostics(
+      report(
+        {
+          versão: isExtension ? chrome.runtime.getManifest().version : 'demo',
+          'total de seguidores no perfil': scan?.viewer.followerCount ?? null,
+          'seguidores lidos': scan?.followers.length ?? 0,
+          'total de seguindo no perfil': scan?.viewer.followingCount ?? null,
+          'seguindo lidos': scan?.following.length ?? 0,
+          'não seguem, confirmados': notFollowingBack.length,
+          'sem resposta': unconfirmed.length,
+          aviso: notice?.text ?? 'nenhum',
+        },
+        traces,
+      ),
+    );
 
   const exportCsv = () => {
     const url = URL.createObjectURL(new Blob([toCsv(shown, facts)], { type: 'text/csv;charset=utf-8' }));
@@ -167,8 +188,8 @@ export function App() {
             ) : (
               unconfirmed.length > 0 && !run && (
                 <div className="notice warning" role="status">
-                  <span>{plural(unconfirmed.length)} ainda sem confirmação do Instagram. Ninguém é marcado como "Não segue você" sem isso.</span>
-                  <button type="button" className="button ghost push" disabled={busy} onClick={analyzer.check}>Conferir agora</button>
+                  <span>{plural(unconfirmed.length)} sem resposta do Instagram. Tente de novo ou abra o diagnóstico no fim da página.</span>
+                  <button type="button" className="button ghost push" disabled={busy} onClick={analyzer.check}>Tentar de novo</button>
                 </div>
               )
             )}
@@ -229,7 +250,10 @@ export function App() {
             <p className="footnote">Última análise em {new Date(scan.finishedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Follow Radar não tem vínculo com o Instagram ou a Meta.</p>
           </>
         )}
+        {!progress && <button type="button" className="link" onClick={showDiagnostics}>Algo errado? Abrir diagnóstico</button>}
       </main>
+
+      {diagnostics !== null && <DiagnosticsDialog text={diagnostics} onClose={() => setDiagnostics(null)} />}
 
       {explained && (
         <FakeDialog

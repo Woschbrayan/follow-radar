@@ -1,4 +1,5 @@
 import type { LostFollower, ProfileDetails, Scan } from '../core/types';
+import type { Trace } from '../core/diagnostics';
 import type { Sort } from '../core/sort';
 import { isExtension } from './env';
 
@@ -12,6 +13,7 @@ interface Schema {
   lastViewer: string;
   interval: number;
   sort: Sort;
+  traces: Trace[];
   [scan: `scan:${string}`]: Scan;
   [lost: `lost:${string}`]: LostFollower[];
   [kept: `protected:${string}`]: string[];

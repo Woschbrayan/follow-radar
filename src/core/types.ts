@@ -44,6 +44,8 @@ export interface Gateway {
   page(viewerId: string, kind: ListKind, cursor: string | null): Promise<Page>;
   /** Which of these accounts follow the viewer right now. */
   followedBy(viewerId: string, accountIds: string[]): Promise<Set<string>>;
+  /** Looks the account up in the viewer's own followers, like the search box in that list. */
+  searchFollower(viewerId: string, account: Account): Promise<boolean>;
   friendship(viewerId: string, accountId: string): Promise<Friendship>;
   profile(viewerId: string, username: string): Promise<ProfileDetails>;
   unfollow(viewerId: string, accountId: string): Promise<void>;

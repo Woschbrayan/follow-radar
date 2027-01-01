@@ -24,6 +24,7 @@ export function toggleModalInPage(url: string): void {
   const frame = document.createElement('iframe');
   frame.src = url;
   frame.title = 'Follow Radar';
+  frame.allow = 'clipboard-write';
   frame.style.cssText =
     'width:min(1180px,calc(100vw - 32px));height:min(860px,calc(100vh - 32px));border:0;border-radius:20px;background:#f7f8fa;box-shadow:0 24px 80px rgb(17 19 24 / .35)';
   frame.addEventListener('load', () => frame.focus());

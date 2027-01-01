@@ -31,7 +31,7 @@ Lists are stored only in the browser. There is no server, account or analytics.
 
 The modal is an extension page in an iframe, isolated from Instagram's own code. Closing it only hides it, so work in progress continues. Requests run in the same tab with the session already open there. The extension never asks for or stores the password.
 
-An account is only shown as not following back after Instagram confirms it for that account. Being absent from the followers list is not enough, because Instagram may cut or shuffle it; until then the account is shown as unconfirmed.
+An account is only shown as not following back after Instagram confirms it for that account, by the relationship itself and by a search in the viewer's followers. Being absent from the followers list is not enough, because Instagram may cut or shuffle it; until then the account is shown as unconfirmed.
 
 Safeguards for bulk actions:
 

@@ -3,6 +3,7 @@ export type Operation =
   | { type: 'profile'; username: string }
   | { type: 'page'; kind: 'followers' | 'following'; cursor: string | null }
   | { type: 'followed_by'; accountIds: string[] }
+  | { type: 'search'; username: string }
   | { type: 'friendship'; accountId: string }
   | { type: 'unfollow'; accountId: string };
 
@@ -58,6 +59,11 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
       const query = new URLSearchParams({ count: '50', search_surface: 'follow_list_page' });
       if (operation.cursor) query.set('max_id', operation.cursor);
       path = `/api/v1/friendships/${viewerId}/${operation.kind}/?${query}`;
+      break;
+    }
+    case 'search': {
+      const query = new URLSearchParams({ count: '50', search_surface: 'follow_list_page', query: operation.username });
+      path = `/api/v1/friendships/${viewerId}/followers/?${query}`;
       break;
     }
     case 'followed_by':

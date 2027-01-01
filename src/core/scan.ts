@@ -32,7 +32,7 @@ const PAGE_DELAY_MS = 600;
 const PAGE_JITTER_MS = 400;
 const MAX_PASSES = 5;
 /** Pages in a row without anyone new before the first pass is given up. */
-const MAX_STALE_PAGES = 4;
+const MAX_STALE_PAGES = 10;
 const RATE_LIMIT_WAITS_MS = [30_000, 60_000, 120_000];
 const NETWORK_WAITS_MS = [2_000, 8_000];
 /** Profile totals include deactivated accounts, which the lists leave out. */

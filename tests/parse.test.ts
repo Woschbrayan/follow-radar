@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '../public/manifest.json';
 import pkg from '../package.json';
-import { assertUnfollowed, parseAccount, parseFollowedBy, parsePage, parseProfile, unwrap } from '../src/core/parse';
+import { assertUnfollowed, foundInSearch, parseAccount, parseFollowedBy, parsePage, parseProfile, unwrap } from '../src/core/parse';
+import { account } from './helpers';
 
 const response = (status: number, body: unknown, redirectedToLogin = false) => () => unwrap({ status, body, redirectedToLogin });
 
@@ -44,6 +45,13 @@ describe('parse', () => {
 
   it('does not take missing profile numbers for zero', () => {
     expect(() => parseProfile({ data: { user: { biography: '' } } })).toThrow();
+  });
+
+  it('does not take an ignored search for "does not follow"', () => {
+    const people = (count: number) => ({ accounts: Array.from({ length: count }, (_, index) => account(`p${index}`)), cursor: null });
+    expect(foundInSearch(people(2), account('p1'))).toBe(true);
+    expect(foundInSearch(people(0), account('x'))).toBe(false);
+    expect(() => foundInSearch(people(25), account('x'))).toThrow();
   });
 
   it('only accepts an unfollow Instagram confirms', () => {

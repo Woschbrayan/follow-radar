@@ -12,6 +12,7 @@ async function check(scan: Scan, gateway: Partial<Gateway> = {}) {
   const friendship = vi.fn(async (_viewer: string, id: string) => ({ following: true, followedBy: truth.has(id) }));
   const full: Gateway = {
     viewer: vi.fn(), page: vi.fn(), profile: vi.fn(), unfollow: vi.fn(), friendship,
+    searchFollower: async (_viewer, item) => truth.has(item.id),
     followedBy: async (_viewer, ids) => new Set(ids.filter((id) => truth.has(id))),
     ...gateway,
   };
@@ -47,8 +48,26 @@ describe('follow status', () => {
     expect(friendship).toHaveBeenCalledTimes(2);
   });
 
+  it('believes the source that says "follows you" when they disagree', async () => {
+    const wrong = { friendship: async () => ({ following: true, followedBy: false }) };
+    const noGroup = { followedBy: async () => Promise.reject(new IgError('unexpected')) };
+    expect((await check(scanOf([], ['a', 'x']), { ...wrong, ...noGroup })).result).toEqual(['follows', 'not_following']);
+  });
+
+  it('settles everyone by search when the relationship request is refused', async () => {
+    const refused = async () => Promise.reject(new IgError('unexpected'));
+    const friendship = vi.fn(refused);
+    const { result } = await check(scanOf([], ['a', 'x', 'b', 'y', 'c']), { followedBy: refused, friendship });
+    expect(result).toEqual(['follows', 'not_following', 'follows', 'not_following', 'follows']);
+    expect(friendship).toHaveBeenCalledTimes(3);
+  });
+
   it('leaves someone unknown when Instagram does not answer, and goes on', async () => {
     const { result, error } = await check(scanOf([], ['x', 'y']), {
+      searchFollower: async (_viewer, item) => {
+        if (item.id === 'x') throw new IgError('unexpected');
+        return false;
+      },
       friendship: async (_viewer, id) => {
         if (id === 'x') throw new IgError('unexpected');
         return { following: true, followedBy: false };

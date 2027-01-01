@@ -38,6 +38,10 @@ export const demoGateway: Gateway = {
     await delay();
     return new Set(accountIds.filter((id) => lists.followers.some((account) => account.id === id)));
   },
+  async searchFollower(_viewerId, account) {
+    await delay();
+    return lists.followers.some((item) => item.id === account.id);
+  },
   async friendship(_viewerId, accountId) {
     await delay();
     const has = (accounts: Account[]) => accounts.some((account) => account.id === accountId);

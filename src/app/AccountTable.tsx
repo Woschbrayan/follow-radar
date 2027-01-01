@@ -73,7 +73,7 @@ export function AccountTable({ accounts, status, following, kept, fakes, sort, o
                   {noticed ? (
                     new Date(noticed).toLocaleDateString('pt-BR')
                   ) : (
-                    <StatusBadge status={status(account.id)} />
+                    <StatusBadge status={status(account.id)} busy={busy} />
                   )}
                 </td>
                 <td>
@@ -134,8 +134,8 @@ function SortHeader({ column, label, sort, onSort, className }: SortHeaderProps)
   );
 }
 
-function StatusBadge({ status }: { status: FollowStatus }) {
+function StatusBadge({ status, busy }: { status: FollowStatus; busy: boolean }) {
   if (status === 'follows') return <span className="badge yes">Segue você</span>;
   if (status === 'not_following') return <span className="badge no">Não segue você</span>;
-  return <span className="badge unknown" title="Não apareceu na lista de seguidores, mas o Instagram ainda não confirmou">A confirmar</span>;
+  return <span className="badge unknown" title="Não apareceu na lista de seguidores, mas o Instagram ainda não confirmou">{busy ? 'Conferindo' : 'Sem resposta'}</span>;
 }

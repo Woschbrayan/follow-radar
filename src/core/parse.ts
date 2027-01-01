@@ -98,6 +98,14 @@ export function parseFollowedBy(body: Json, asked: string[]): Set<string> {
   return new Set(answers.filter(([, answer]) => answer).map(([id]) => id));
 }
 
+/** Whether the search in the followers list found this account. */
+export function foundInSearch(page: Page, { id, username }: Pick<Account, 'id' | 'username'>): boolean {
+  if (page.accounts.some((account) => account.id === id || account.username === username)) return true;
+  // A full username matches very few people. A long result means the search term was ignored.
+  if (page.cursor !== null || page.accounts.length >= 10) throw new IgError('unexpected');
+  return false;
+}
+
 /** Instagram may answer 200 without applying the action, so the returned state is what counts. */
 export function assertUnfollowed(body: Json): void {
   if (asObject(body.friendship_status).following !== false) throw new IgError('unexpected');

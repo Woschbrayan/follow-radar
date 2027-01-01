@@ -4,12 +4,14 @@ import type { Account, Gateway, Scan, Sleep } from './types';
 export type FollowStatus = 'follows' | 'not_following' | 'unknown';
 
 const CHUNK = 20;
-const DELAY_MS = 500;
-const JITTER_MS = 400;
+const DELAY_MS = 350;
+const JITTER_MS = 300;
 const RATE_LIMIT_WAITS_MS = [30_000, 60_000, 120_000];
 /** Former followers asked about per run; the others stay in line for the next one. */
 const MAX_MISSING = 150;
 const MAX_FAILURES_IN_A_ROW = 5;
+/** After this many refusals in a row a source is left aside for the rest of the run. */
+const GIVE_UP_SOURCE_AFTER = 3;
 
 /**
  * Being absent from the followers list proves nothing, because Instagram may cut or shuffle it.
@@ -79,13 +81,40 @@ export async function runCheck({ gateway, scan, sleep, signal, onAnswer, onWait,
   }
   const left = open.filter((account) => !confirmed.has(account.id));
 
+  // Two independent answers: the relationship itself and a search in the viewer's own followers.
+  // "Follows you" from either one settles it; "does not follow" needs every source that answered to agree.
+  const sources = [
+    { refusals: 0, ask: async (account: Account) => (await gateway.friendship(viewerId, account.id)).followedBy },
+    { refusals: 0, ask: (account: Account) => gateway.searchFollower(viewerId, account) },
+  ];
+
+  async function followsViewer(account: Account): Promise<boolean> {
+    let answered = false;
+    let failure: unknown = new IgError('unexpected');
+    for (const source of sources) {
+      if (source.refusals >= GIVE_UP_SOURCE_AFTER) continue;
+      try {
+        const follows = await patiently(() => source.ask(account));
+        source.refusals = 0;
+        answered = true;
+        if (follows) return true;
+      } catch (error) {
+        if (!isUnanswered(error)) throw error;
+        source.refusals += 1;
+        failure = error;
+      }
+    }
+    if (!answered) throw failure;
+    return false;
+  }
+
   let failures = 0;
   for (const account of left) {
     try {
-      const state = await patiently(() => gateway.friendship(viewerId, account.id));
+      const follows = await followsViewer(account);
       failures = 0;
       signal.throwIfAborted();
-      await onAnswer(account, state.followedBy);
+      await onAnswer(account, follows);
     } catch (error) {
       if (!isUnanswered(error)) throw error;
       // A single deleted account must not stop the others; a series means Instagram is not answering.
