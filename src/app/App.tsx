@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useState } from 'react';
+import { toCsv } from '../core/csv';
+import { search } from '../core/lists';
+import type { Checkpoint } from '../core/scan';
+import type { Account } from '../core/types';
+import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
+import { AccountTable } from './AccountTable';
+import { Avatar } from './Avatar';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Icon } from './icons';
+import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
+
+type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'protected';
+
+const EMPTY: Record<View, string> = {
+  following: 'Você ainda não segue ninguém.',
+  non_followers: 'Todo mundo que você segue também segue você.',
+  followers: 'Nenhum seguidor por aqui ainda.',
+  lost: 'Ninguém deixou de seguir você entre as análises. Analise de novo em outro dia para comparar.',
+  protected: 'Nenhuma conta protegida. Use o escudo na lista para proteger alguém da limpeza.',
+};
+
+const plural = (count: number) => `${count.toLocaleString('pt-BR')} ${count === 1 ? 'conta' : 'contas'}`;
+
+export function App() {
+  const analyzer = useAnalyzer();
+  const { scan, lost, kept, run, progress, busy, notice, notFollowingBack } = analyzer;
+  const [view, setView] = useState<View>('following');
+  const [query, setQuery] = useState('');
+  const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
+
+  const followers = useMemo(() => new Set(scan?.followers.map((account) => account.id)), [scan]);
+  const following = useMemo(() => new Set(scan?.following.map((account) => account.id)), [scan]);
+  const noticedAt = useMemo(() => new Map(lost.map((entry) => [entry.account.id, entry.noticedAt])), [lost]);
+
+  if (!analyzer.ready) return null;
+
+  const lists: Record<View, Account[]> = {
+    following: scan?.following ?? [],
+    non_followers: notFollowingBack,
+    followers: scan?.followers ?? [],
+    lost: lost.map((entry) => entry.account),
+    protected: (scan?.following ?? []).filter((account) => kept.has(account.id)),
+  };
+  const shown = search(lists[view], query);
+  const removable = (accounts: Account[]) => accounts.filter((account) => !kept.has(account.id));
+
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob([toCsv(shown, (id) => followers.has(id))], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `follow-radar-${view.replace('_', '-')}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const tabs: [View, string][] = [
+    ['following', 'Seguindo'],
+    ['non_followers', 'Não seguem você'],
+    ['followers', 'Seguidores'],
+    ['lost', 'Deixaram de seguir'],
+    ['protected', 'Protegidos'],
+  ];
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="brand">
+          <img src="icons/wosch.png" alt="" />
+          <span><b>Follow</b> Radar</span>
+          <small>por Wosch Software</small>
+        </div>
+        {scan && (
+          <div className="viewer">
+            <Avatar url={scan.viewer.avatar} name={scan.viewer.username} />
+            <span>@{scan.viewer.username}</span>
+          </div>
+        )}
+      </header>
+
+      <main>
+        {notice && (
+          <div className={`notice ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
+            <span>{notice.text}</span>
+            {notice.tone === 'error' && <a href="https://www.instagram.com/" target="_blank" rel="noreferrer">Abrir Instagram</a>}
+            <button type="button" className="icon-button plain" aria-label="Fechar aviso" onClick={analyzer.dismissNotice}><Icon name="close" /></button>
+          </div>
+        )}
+
+        {progress ? (
+          <ScanProgress progress={progress} onStop={analyzer.stop} />
+        ) : !scan ? (
+          <section className="welcome card">
+            <h1>Descubra quem não segue você de volta</h1>
+            <p>Deixe o Instagram conectado neste navegador e clique em analisar. Suas listas ficam salvas só neste computador.</p>
+            <button type="button" className="button primary large" onClick={analyzer.analyze}>
+              <Icon name="search" /> {analyzer.canResume ? 'Continuar análise' : 'Analisar meu Instagram'}
+            </button>
+          </section>
+        ) : (
+          <>
+            <section className="toolbar card">
+              <button type="button" className="button danger" disabled={busy || removable(notFollowingBack).length === 0} onClick={() => setPending({ batch: 'non_followers', accounts: removable(notFollowingBack) })}>
+                <Icon name="userMinus" /> Deixar de seguir quem não me segue
+              </button>
+              <button type="button" className="button ghost" disabled={busy || removable(scan.following).length === 0} onClick={() => setPending({ batch: 'everyone', accounts: removable(scan.following) })}>
+                <Icon name="users" /> Deixar de seguir todos
+              </button>
+              <IntervalField value={analyzer.interval} disabled={busy} onChange={analyzer.changeInterval} />
+              <span className="spacer" />
+              <button type="button" className="button ghost" disabled={shown.length === 0} onClick={exportCsv}><Icon name="download" /> Exportar</button>
+              <button type="button" className="button primary" disabled={busy} onClick={analyzer.analyze}>
+                <Icon name="refresh" /> {analyzer.canResume ? 'Continuar análise' : 'Analisar de novo'}
+              </button>
+            </section>
+
+            {run && <RunProgress run={run} usedToday={analyzer.usedToday} onStop={analyzer.stop} />}
+
+            <section className="stats">
+              <Stat label="Seguidores" value={scan.followers.length} />
+              <Stat label="Seguindo" value={scan.following.length} />
+              <Stat label="Não seguem você" value={notFollowingBack.length} tone="danger" />
+              <Stat label="Deixaram de seguir" value={lost.length} />
+            </section>
+
+            {!scan.complete && (
+              <div className="notice warning" role="status">
+                O Instagram mostrou menos contas do que o total do seu perfil. Alguém marcado como "Não segue você" pode seguir; antes de cada ação em massa isso é conferido de novo.
+              </div>
+            )}
+
+            <section className="card list">
+              <div className="list-head">
+                <nav className="tabs" aria-label="Listas">
+                  {tabs.map(([id, label]) => (
+                    <button key={id} type="button" className={view === id ? 'active' : ''} aria-pressed={view === id} onClick={() => setView(id)}>
+                      {label} <span>{lists[id].length.toLocaleString('pt-BR')}</span>
+                    </button>
+                  ))}
+                </nav>
+                <label className="search">
+                  <Icon name="search" />
+                  <input type="search" placeholder="Buscar por usuário ou nome" aria-label="Buscar por usuário ou nome" value={query} onChange={(event) => setQuery(event.target.value)} />
+                </label>
+              </div>
+              <AccountTable
+                key={`${view}|${query}`}
+                accounts={shown}
+                followers={followers}
+                following={following}
+                kept={kept}
+                noticedAt={view === 'lost' ? noticedAt : null}
+                busy={busy}
+                empty={query ? 'Nenhuma conta encontrada nessa busca.' : EMPTY[view]}
+                onToggleKept={analyzer.toggleKept}
+                onUnfollow={(account) => setPending({ batch: 'single', accounts: [account] })}
+              />
+            </section>
+            <p className="footnote">Última análise em {new Date(scan.finishedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Follow Radar não tem vínculo com o Instagram ou a Meta.</p>
+          </>
+        )}
+      </main>
+
+      {pending && (
+        <ConfirmDialog
+          {...describe(pending, analyzer.interval)}
+          onConfirm={() => void analyzer.unfollow(pending.batch, pending.accounts)}
+          onClose={() => setPending(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function describe({ batch, accounts }: { batch: Batch; accounts: Account[] }, interval: number) {
+  if (batch === 'single') {
+    const name = accounts[0]!.username;
+    return { title: `Deixar de seguir @${name}?`, text: 'Se a conta for privada, você precisará pedir para seguir de novo.', action: 'Deixar de seguir' };
+  }
+  const pace = `Uma conta a cada ${interval} segundos, até ${DAILY_LIMIT} por dia. Contas protegidas ficam de fora. Mantenha esta aba aberta. O Instagram pode limitar contas que fazem muitas ações seguidas.`;
+  return batch === 'non_followers'
+    ? { title: `Deixar de seguir ${plural(accounts.length)}?`, text: `Só quem não segue você, conferido de novo antes de cada ação. ${pace}`, action: 'Começar' }
+    : { title: `Deixar de seguir todas as ${plural(accounts.length)}?`, text: `Isso inclui quem segue você. ${pace}`, action: 'Deixar de seguir todos', typed: String(accounts.length) };
+}
+
+function Stat({ label, value, tone }: { label: string; value: number; tone?: 'danger' }) {
+  return (
+    <div className="stat card">
+      <span>{label}</span>
+      <strong className={tone}>{value.toLocaleString('pt-BR')}</strong>
+    </div>
+  );
+}
+
+function IntervalField({ value, disabled, onChange }: { value: number; disabled: boolean; onChange: (seconds: number) => number }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <label className="interval" title={`Tempo entre uma ação e outra (mínimo ${MIN_INTERVAL_S})`}>
+      <Icon name="clock" />
+      <input
+        type="number"
+        aria-label="Segundos entre uma ação e outra"
+        min={MIN_INTERVAL_S}
+        max={MAX_INTERVAL_S}
+        value={text}
+        disabled={disabled}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => setText(String(onChange(text === '' ? value : Number(text))))}
+      />
+      segundos
+    </label>
+  );
+}
+
+function ScanProgress({ progress, onStop }: { progress: Checkpoint; onStop: () => void }) {
+  const { viewer } = progress;
+  return (
+    <section className="welcome card" aria-busy="true">
+      <h1>{viewer.username ? `Analisando @${viewer.username}` : 'Abrindo o Instagram'}</h1>
+      <p>Leva alguns minutos em contas grandes. Mantenha esta aba e a do Instagram abertas.</p>
+      <Bar label="Seguidores" value={progress.followers.length} total={viewer.followerCount} finished={progress.kind === 'following'} />
+      <Bar label="Seguindo" value={progress.following.length} total={viewer.followingCount} finished={false} />
+      <button type="button" className="button ghost" onClick={onStop}><Icon name="stop" /> Parar</button>
+    </section>
+  );
+}
+
+function Bar({ label, value, total, finished }: { label: string; value: number; total: number | null; finished: boolean }) {
+  const percent = finished ? 100 : total ? Math.min(100, (value / total) * 100) : 0;
+  return (
+    <div className="bar">
+      <div><span>{label}</span><span>{value.toLocaleString('pt-BR')}{total !== null && ` de ${total.toLocaleString('pt-BR')}`}</span></div>
+      <div className="track" role="progressbar" aria-label={label} aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percent}%` }} /></div>
+    </div>
+  );
+}
+
+function RunProgress({ run, usedToday, onStop }: { run: Run; usedToday: number; onStop: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  const seconds = run.nextAt ? Math.max(0, Math.ceil((run.nextAt - now) / 1000)) : 0;
+  return (
+    <section className="run card">
+      <div>
+        <strong>{run.done} de {run.total}</strong>
+        <span>{seconds > 0 ? `Próxima em ${seconds} s` : 'Conferindo no Instagram…'}</span>
+        <span className="muted">{usedToday} de {DAILY_LIMIT} hoje</span>
+      </div>
+      <button type="button" className="button ghost" onClick={onStop}><Icon name="stop" /> Parar</button>
+    </section>
+  );
+}

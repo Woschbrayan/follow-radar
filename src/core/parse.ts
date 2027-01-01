@@ -1,0 +1,76 @@
+import { IgError } from './errors';
+import type { Account, Friendship, Page, Viewer } from './types';
+
+type Json = Record<string, unknown>;
+
+export interface RawResponse {
+  status: number;
+  /** Parsed JSON body; empty when Instagram returned something else (usually an HTML page). */
+  body: unknown;
+  redirectedToLogin: boolean;
+}
+
+const asObject = (value: unknown): Json => (value && typeof value === 'object' ? (value as Json) : {});
+const asText = (value: unknown): string => (typeof value === 'string' ? value : '');
+const asCount = (value: unknown): number | null => (typeof value === 'number' ? value : null);
+
+/** Returns the JSON body, or throws the reason Instagram refused the request. */
+export function unwrap(response: RawResponse): Json {
+  const body = asObject(response.body);
+  const message = asText(body.message).toLowerCase();
+  if (message.includes('checkpoint') || message.includes('challenge') || body.checkpoint_url) throw new IgError('challenge');
+  if (response.status === 429 || message.includes('wait a few minutes') || message.includes('feedback_required') || body.spam === true) {
+    throw new IgError('rate_limit');
+  }
+  if (response.redirectedToLogin || response.status === 401 || message.includes('login_required')) throw new IgError('login');
+  if (response.status !== 200 || !response.body || body.status === 'fail') throw new IgError('unexpected');
+  return body;
+}
+
+export function parseAccount(value: unknown): Account | null {
+  const user = asObject(value);
+  // String ids come first: numeric ones can lose precision.
+  const id = asText(user.pk_id) || asText(user.pk) || asText(user.id) || (typeof user.pk === 'number' ? String(user.pk) : '');
+  const username = asText(user.username);
+  if (!id || !username) return null;
+  return {
+    id,
+    username,
+    fullName: asText(user.full_name),
+    avatar: asText(user.profile_pic_url),
+    verified: user.is_verified === true,
+    private: user.is_private === true,
+  };
+}
+
+export function parsePage(body: Json): Page {
+  if (!Array.isArray(body.users)) throw new IgError('unexpected');
+  const next = body.next_max_id;
+  return {
+    accounts: body.users.map(parseAccount).filter((account): account is Account => account !== null),
+    cursor: next === undefined || next === null || next === '' ? null : String(next),
+  };
+}
+
+export function parseViewer(body: Json): Viewer {
+  const user = asObject(body.user);
+  const account = parseAccount(user);
+  if (!account) throw new IgError('unexpected');
+  return {
+    id: account.id,
+    username: account.username,
+    avatar: account.avatar,
+    followerCount: asCount(user.follower_count),
+    followingCount: asCount(user.following_count),
+  };
+}
+
+export function parseFriendship(body: Json): Friendship {
+  if (typeof body.following !== 'boolean' || typeof body.followed_by !== 'boolean') throw new IgError('unexpected');
+  return { following: body.following, followedBy: body.followed_by };
+}
+
+/** Instagram may answer 200 without applying the action, so the returned state is what counts. */
+export function assertUnfollowed(body: Json): void {
+  if (asObject(body.friendship_status).following !== false) throw new IgError('unexpected');
+}

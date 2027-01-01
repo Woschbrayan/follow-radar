@@ -1,0 +1,52 @@
+export interface Account {
+  id: string;
+  username: string;
+  fullName: string;
+  avatar: string;
+  verified: boolean;
+  private: boolean;
+}
+
+export interface Viewer {
+  id: string;
+  username: string;
+  avatar: string;
+  /** Totals shown on the profile; null when Instagram does not return them. */
+  followerCount: number | null;
+  followingCount: number | null;
+}
+
+export type ListKind = 'followers' | 'following';
+
+export interface Page {
+  accounts: Account[];
+  cursor: string | null;
+}
+
+export interface Friendship {
+  following: boolean;
+  followedBy: boolean;
+}
+
+export interface Gateway {
+  viewer(): Promise<Viewer>;
+  page(viewerId: string, kind: ListKind, cursor: string | null): Promise<Page>;
+  friendship(viewerId: string, accountId: string): Promise<Friendship>;
+  unfollow(viewerId: string, accountId: string): Promise<void>;
+}
+
+export interface Scan {
+  viewer: Viewer;
+  followers: Account[];
+  following: Account[];
+  finishedAt: number;
+  /** False when a list came back clearly shorter than the profile total. */
+  complete: boolean;
+}
+
+export interface LostFollower {
+  account: Account;
+  noticedAt: number;
+}
+
+export type Sleep = (ms: number, signal: AbortSignal) => Promise<void>;

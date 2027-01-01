@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Account } from '../core/types';
+import { Avatar } from './Avatar';
+import { Icon } from './icons';
+
+const STEP = 100;
+
+interface Props {
+  accounts: Account[];
+  followers: ReadonlySet<string>;
+  following: ReadonlySet<string>;
+  kept: ReadonlySet<string>;
+  noticedAt: ReadonlyMap<string, number> | null;
+  busy: boolean;
+  empty: string;
+  onToggleKept: (id: string) => void;
+  onUnfollow: (account: Account) => void;
+}
+
+/** Mount with a new `key` when the list changes, so it starts again from the first rows. */
+export function AccountTable({ accounts, followers, following, kept, noticedAt, busy, empty, onToggleKept, onUnfollow }: Props) {
+  const [visible, setVisible] = useState(STEP);
+  const end = useRef<HTMLDivElement>(null);
+  const hasMore = visible < accounts.length;
+
+  useEffect(() => {
+    if (!hasMore || !end.current) return;
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setVisible((count) => count + STEP), { rootMargin: '600px' });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [hasMore, visible]);
+
+  if (accounts.length === 0) return <p className="empty">{empty}</p>;
+
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th className="col-index">#</th>
+            <th>Perfil</th>
+            <th className="col-name">Nome</th>
+            <th>{noticedAt ? 'Percebido em' : 'Segue você'}</th>
+            <th className="col-actions">Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {accounts.slice(0, visible).map((account, index) => {
+            const isKept = kept.has(account.id);
+            const noticed = noticedAt?.get(account.id);
+            return (
+              <tr key={account.id}>
+                <td className="col-index">{index + 1}</td>
+                <td>
+                  <a className="profile" href={`https://www.instagram.com/${encodeURIComponent(account.username)}/`} target="_blank" rel="noreferrer">
+                    <Avatar url={account.avatar} name={account.username} />
+                    <span>@{account.username}</span>
+                    {account.verified && <span className="tag">Verificado</span>}
+                    {account.private && <span className="muted" title="Conta privada"><Icon name="lock" /></span>}
+                  </a>
+                </td>
+                <td className="col-name">{account.fullName}</td>
+                <td>
+                  {noticed ? (
+                    new Date(noticed).toLocaleDateString('pt-BR')
+                  ) : followers.has(account.id) ? (
+                    <span className="badge yes">Segue você</span>
+                  ) : (
+                    <span className="badge no">Não segue você</span>
+                  )}
+                </td>
+                <td className="col-actions">
+                  {following.has(account.id) ? (
+                    <span className="actions">
+                      <button
+                        type="button"
+                        className={`icon-button ${isKept ? 'on' : ''}`}
+                        aria-pressed={isKept}
+                        aria-label={`Proteger @${account.username}`}
+                        title={isKept ? 'Protegido: nunca entra na limpeza' : 'Proteger da limpeza'}
+                        onClick={() => onToggleKept(account.id)}
+                      >
+                        <Icon name="shield" filled={isKept} />
+                      </button>
+                      <button type="button" className="button danger small" disabled={busy || isKept} onClick={() => onUnfollow(account)}>
+                        Deixar de seguir
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="muted">Você não segue</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {hasMore && <div ref={end} className="more">Carregando mais contas…</div>}
+    </div>
+  );
+}

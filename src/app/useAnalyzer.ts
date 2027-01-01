@@ -1,0 +1,226 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isAbort, messageOf } from '../core/errors';
+import { nonFollowers, updateLost } from '../core/lists';
+import { runScan, type Checkpoint } from '../core/scan';
+import type { Account, LostFollower, Scan } from '../core/types';
+import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outcome } from '../core/unfollow';
+import { chromeGateway } from '../platform/chromeGateway';
+import { demoGateway } from '../platform/demoGateway';
+import { isExtension } from '../platform/env';
+import { countUnfollow, load, save, unfollowedToday } from '../platform/storage';
+import { sleep } from '../platform/timer';
+
+const gateway = isExtension ? chromeGateway : demoGateway;
+
+export type Batch = 'non_followers' | 'everyone' | 'single';
+export type Notice = { tone: 'info' | 'error'; text: string };
+
+export interface Run {
+  batch: Batch;
+  total: number;
+  done: number;
+  unfollowed: number;
+  nextAt: number | null;
+}
+
+const OUTCOME: Record<Outcome, (username: string) => string> = {
+  unfollowed: (name) => `Você deixou de seguir @${name}.`,
+  follows_you: (name) => `@${name} segue você, então foi mantido.`,
+  not_following: (name) => `Você já não seguia @${name}.`,
+};
+
+export function useAnalyzer() {
+  const [ready, setReady] = useState(false);
+  const [scan, setScan] = useState<Scan | null>(null);
+  const [lost, setLost] = useState<LostFollower[]>([]);
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [interval, setIntervalSeconds] = useState(DEFAULT_INTERVAL_S);
+  const [usedToday, setUsedToday] = useState(0);
+  const [progress, setProgress] = useState<Checkpoint | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [canResume, setCanResume] = useState(false);
+
+  // Long-running work reads these instead of the values captured when it started.
+  const scanRef = useRef<Scan | null>(null);
+  const keptRef = useRef(kept);
+  const checkpoint = useRef<Checkpoint | null>(null);
+  const control = useRef<AbortController | null>(null);
+
+  const showScan = useCallback((next: Scan | null) => {
+    scanRef.current = next;
+    setScan(next);
+  }, []);
+
+  const showKept = useCallback((next: ReadonlySet<string>) => {
+    keptRef.current = next;
+    setKept(next);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const [viewerId, savedInterval] = await Promise.all([load('lastViewer'), load('interval')]);
+      if (savedInterval) setIntervalSeconds(clampInterval(savedInterval));
+      if (viewerId) {
+        const [savedScan, savedLost, savedKept, used] = await Promise.all([
+          load(`scan:${viewerId}`),
+          load(`lost:${viewerId}`),
+          load(`protected:${viewerId}`),
+          unfollowedToday(viewerId),
+        ]);
+        showScan(savedScan);
+        setLost(savedLost ?? []);
+        showKept(new Set(savedKept ?? []));
+        setUsedToday(used);
+      }
+      setReady(true);
+    })();
+  }, [showKept, showScan]);
+
+  const busy = progress !== null || run !== null;
+
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
+
+  const analyze = useCallback(async () => {
+    if (control.current) return;
+    const controller = (control.current = new AbortController());
+    setNotice(null);
+    setProgress(
+      checkpoint.current ?? {
+        viewer: { id: '', username: '', avatar: '', followerCount: null, followingCount: null },
+        kind: 'followers',
+        cursor: null,
+        followers: [],
+        following: [],
+      },
+    );
+    try {
+      const result = await runScan({
+        gateway,
+        sleep,
+        signal: controller.signal,
+        resume: checkpoint.current,
+        onProgress: (state) => {
+          checkpoint.current = state;
+          setProgress(state);
+        },
+      });
+      checkpoint.current = null;
+      const id = result.viewer.id;
+      const [previous, previousLost, savedKept, used] = await Promise.all([
+        load(`scan:${id}`),
+        load(`lost:${id}`),
+        load(`protected:${id}`),
+        unfollowedToday(id),
+      ]);
+      const nextLost = updateLost(previousLost ?? [], previous, result);
+      await save(`lost:${id}`, nextLost);
+      await save(`scan:${id}`, result);
+      await save('lastViewer', id);
+      showScan(result);
+      setLost(nextLost);
+      showKept(new Set(savedKept ?? []));
+      setUsedToday(used);
+    } catch (error) {
+      if (!isAbort(error)) console.error(error);
+      setNotice(
+        isAbort(error) ? { tone: 'info', text: 'Análise pausada. O que já foi lido está guardado nesta aba.' } : { tone: 'error', text: messageOf(error) },
+      );
+    } finally {
+      control.current = null;
+      setProgress(null);
+      setCanResume(checkpoint.current !== null && checkpoint.current.followers.length > 0);
+    }
+  }, [showKept, showScan]);
+
+  const unfollow = useCallback(
+    async (batch: Batch, accounts: Account[]) => {
+      const current = scanRef.current;
+      if (!current || control.current) return;
+      const controller = (control.current = new AbortController());
+      const viewerId = current.viewer.id;
+      const queue = accounts.filter((account) => !keptRef.current.has(account.id));
+      setNotice(null);
+      setRun({ batch, total: queue.length, done: 0, unfollowed: 0, nextAt: null });
+      let unfollowed = 0;
+      try {
+        const end = await runUnfollow({
+          gateway,
+          viewerId,
+          accounts: queue,
+          onlyNonFollowers: batch === 'non_followers',
+          intervalSeconds: interval,
+          remainingToday: DAILY_LIMIT - (await unfollowedToday(viewerId)),
+          isProtected: (id) => keptRef.current.has(id),
+          sleep,
+          signal: controller.signal,
+          onWait: (nextAt) => setRun((state) => state && { ...state, nextAt }),
+          onResult: async (account, outcome) => {
+            const latest = scanRef.current!;
+            const next: Scan =
+              outcome === 'follows_you'
+                ? { ...latest, followers: [...latest.followers, account] }
+                : { ...latest, following: latest.following.filter((item) => item.id !== account.id) };
+            showScan(next);
+            if (outcome === 'unfollowed') {
+              unfollowed += 1;
+              setUsedToday(await countUnfollow(viewerId));
+            }
+            await save(`scan:${viewerId}`, next);
+            setRun((state) => state && { ...state, done: state.done + 1, unfollowed, nextAt: null });
+            setNotice({ tone: 'info', text: OUTCOME[outcome](account.username) });
+          },
+        });
+        if (end === 'daily_limit') {
+          setNotice({ tone: 'info', text: `Limite de ${DAILY_LIMIT} por dia atingido. Continue amanhã para proteger sua conta.` });
+        } else if (batch !== 'single') {
+          setNotice({ tone: 'info', text: `Pronto. Você deixou de seguir ${unfollowed} ${unfollowed === 1 ? 'conta' : 'contas'}.` });
+        }
+      } catch (error) {
+        if (!isAbort(error)) console.error(error);
+        setNotice(
+          isAbort(error)
+            ? { tone: 'info', text: `Parado. Você deixou de seguir ${unfollowed} ${unfollowed === 1 ? 'conta' : 'contas'}.` }
+            : { tone: 'error', text: messageOf(error) },
+        );
+      } finally {
+        control.current = null;
+        setRun(null);
+      }
+    },
+    [interval, showScan],
+  );
+
+  const stop = useCallback(() => control.current?.abort(), []);
+
+  const toggleKept = useCallback(
+    (id: string) => {
+      const viewerId = scanRef.current?.viewer.id;
+      if (!viewerId) return;
+      const next = new Set(keptRef.current);
+      if (!next.delete(id)) next.add(id);
+      showKept(next);
+      void save(`protected:${viewerId}`, [...next]);
+    },
+    [showKept],
+  );
+
+  const changeInterval = useCallback((seconds: number) => {
+    const next = clampInterval(seconds);
+    setIntervalSeconds(next);
+    void save('interval', next);
+    return next;
+  }, []);
+
+  return {
+    ready, scan, lost, kept, interval, usedToday, progress, run, notice, canResume, busy,
+    notFollowingBack: scan ? nonFollowers(scan) : [],
+    analyze, unfollow, stop, toggleKept, changeInterval,
+    dismissNotice: () => setNotice(null),
+  };
+}

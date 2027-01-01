@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import manifest from '../public/manifest.json';
+import pkg from '../package.json';
+import { assertUnfollowed, parseAccount, parsePage, unwrap } from '../src/core/parse';
+
+const response = (status: number, body: unknown, redirectedToLogin = false) => () => unwrap({ status, body, redirectedToLogin });
+
+describe('parse', () => {
+  it('reads accounts and the next page', () => {
+    const page = parsePage({ users: [{ pk: 12, username: 'ana', full_name: 'Ana' }, { broken: true }], next_max_id: 50 });
+    expect(page.accounts.map((item) => item.id)).toEqual(['12']);
+    expect(page.cursor).toBe('50');
+    expect(parsePage({ users: [] }).cursor).toBeNull();
+  });
+
+  it('prefers string ids', () => {
+    expect(parseAccount({ pk: 9007199254740993, pk_id: '9007199254740993', username: 'x' })?.id).toBe('9007199254740993');
+  });
+
+  it('rejects a page without a list instead of treating it as empty', () => {
+    expect(() => parsePage({})).toThrow();
+  });
+
+  it.each([
+    [response(429, null), 'rate_limit'],
+    [response(401, { message: 'Please wait a few minutes before you try again.' }), 'rate_limit'],
+    [response(400, { message: 'feedback_required', spam: true }), 'rate_limit'],
+    [response(400, { message: 'checkpoint_required' }), 'challenge'],
+    [response(200, null, true), 'login'],
+    [response(200, null), 'unexpected'],
+    [response(200, { status: 'fail' }), 'unexpected'],
+  ])('classifies refusals (%#)', (run, kind) => {
+    expect(run).toThrow(expect.objectContaining({ kind }));
+  });
+
+  it('only accepts an unfollow Instagram confirms', () => {
+    expect(() => assertUnfollowed({ friendship_status: { following: false } })).not.toThrow();
+    expect(() => assertUnfollowed({ status: 'ok' })).toThrow();
+  });
+
+  it('keeps the manifest and package versions equal', () => {
+    expect(manifest.version).toBe(pkg.version);
+  });
+});
