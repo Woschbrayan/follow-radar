@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toCsv } from '../core/csv';
-import { search } from '../core/lists';
-import type { Checkpoint } from '../core/scan';
+import { followerIds, search } from '../core/lists';
 import type { Account } from '../core/types';
 import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
 import { AccountTable } from './AccountTable';
 import { Avatar } from './Avatar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './icons';
+import { ScanView } from './ScanView';
 import { isExtension } from '../platform/env';
 import { toggleModal } from '../platform/host';
 import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
@@ -31,7 +31,7 @@ export function App() {
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
 
-  const followers = useMemo(() => new Set(scan?.followers.map((account) => account.id)), [scan]);
+  const followers = useMemo(() => (scan ? followerIds(scan) : new Set<string>()), [scan]);
   const following = useMemo(() => new Set(scan?.following.map((account) => account.id)), [scan]);
   const noticedAt = useMemo(() => new Map(lost.map((entry) => [entry.account.id, entry.noticedAt])), [lost]);
 
@@ -103,7 +103,7 @@ export function App() {
         )}
 
         {progress ? (
-          <ScanProgress progress={progress} onStop={analyzer.stop} />
+          <ScanView progress={progress} onStop={analyzer.stop} />
         ) : !scan ? (
           <section className="welcome card">
             <h1>Descubra quem não segue você de volta</h1>
@@ -225,29 +225,6 @@ function IntervalField({ value, disabled, onChange }: { value: number; disabled:
       />
       segundos
     </label>
-  );
-}
-
-function ScanProgress({ progress, onStop }: { progress: Checkpoint; onStop: () => void }) {
-  const { viewer } = progress;
-  return (
-    <section className="welcome card" aria-busy="true">
-      <h1>{viewer.username ? `Analisando @${viewer.username}` : 'Analisando sua conta'}</h1>
-      <p>Leva alguns minutos em contas grandes. Você pode fechar esta janela, mas mantenha a página do Instagram aberta.</p>
-      <Bar label="Seguidores" value={progress.followers.length} total={viewer.followerCount} finished={progress.kind === 'following'} />
-      <Bar label="Seguindo" value={progress.following.length} total={viewer.followingCount} finished={false} />
-      <button type="button" className="button ghost" onClick={onStop}><Icon name="stop" /> Parar</button>
-    </section>
-  );
-}
-
-function Bar({ label, value, total, finished }: { label: string; value: number; total: number | null; finished: boolean }) {
-  const percent = finished ? 100 : total ? Math.min(100, (value / total) * 100) : 0;
-  return (
-    <div className="bar">
-      <div><span>{label}</span><span>{value.toLocaleString('pt-BR')}{total !== null && ` de ${total.toLocaleString('pt-BR')}`}</span></div>
-      <div className="track" role="progressbar" aria-label={label} aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percent}%` }} /></div>
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { IgError } from '../core/errors';
-import { assertUnfollowed, parseFriendship, parsePage, parseUsername, parseViewer, unwrap } from '../core/parse';
+import { assertUnfollowed, parseFollowedBy, parseFriendship, parsePage, parseUsername, parseViewer, unwrap } from '../core/parse';
 import type { Gateway, Viewer } from '../core/types';
 import { hostTab } from './host';
 import { instagramCall, type Operation } from './instagramCall';
@@ -8,6 +8,7 @@ const STEP: Record<Operation['type'], string> = {
   username: 'conta',
   profile: 'perfil',
   page: 'lista',
+  followed_by: 'conferência',
   friendship: 'conferência',
   unfollow: 'deixar de seguir',
 };
@@ -55,7 +56,13 @@ async function viewer(): Promise<Viewer> {
 
 export const chromeGateway: Gateway = {
   viewer,
-  page: async (viewerId, kind, cursor) => parsePage(await call({ type: 'page', kind, cursor }, viewerId)),
+  page: async (viewerId, kind, cursor) => {
+    const start = performance.now();
+    const page = parsePage(await call({ type: 'page', kind, cursor }, viewerId));
+    console.debug(`[Follow Radar] ${kind}: ${page.accounts.length} contas em ${Math.round(performance.now() - start)} ms`);
+    return page;
+  },
+  followedBy: async (viewerId, accountIds) => parseFollowedBy(await call({ type: 'followed_by', accountIds }, viewerId), accountIds),
   friendship: async (viewerId, accountId) => parseFriendship(await call({ type: 'friendship', accountId }, viewerId)),
   unfollow: async (viewerId, accountId) => assertUnfollowed(await call({ type: 'unfollow', accountId }, viewerId)),
 };

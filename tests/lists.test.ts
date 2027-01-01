@@ -10,6 +10,12 @@ describe('lists', () => {
     expect(nonFollowers(scanOf(['a', 'b'], ['b', 'c'])).map((item) => item.id)).toEqual(['c']);
   });
 
+  it('trusts Instagram when it says an account follows back', () => {
+    const scan = scanOf(['a'], ['b']);
+    scan.following.push(account('c', { followsViewer: true }));
+    expect(nonFollowers(scan).map((item) => item.id)).toEqual(['b']);
+  });
+
   it('records lost followers and removes the ones who came back', () => {
     const lost = updateLost([], scanOf(['a', 'b'], []), scanOf(['a'], [], { finishedAt: 5 }));
     expect(lost).toEqual([{ account: account('b'), noticedAt: 5 }]);

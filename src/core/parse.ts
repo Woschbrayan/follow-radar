@@ -41,6 +41,7 @@ export function parseAccount(value: unknown): Account | null {
     avatar: asText(user.profile_pic_url),
     verified: user.is_verified === true,
     private: user.is_private === true,
+    ...(asObject(user.friendship_status).followed_by === true && { followsViewer: true as const }),
   };
 }
 
@@ -49,12 +50,12 @@ export function parsePage(body: Json): Page {
   const next = body.next_max_id;
   return {
     accounts: body.users.map(parseAccount).filter((account): account is Account => account !== null),
-    cursor: next === undefined || next === null || next === '' ? null : String(next),
+    cursor: next === undefined || next === null || next === '' ? null : typeof next === 'object' ? JSON.stringify(next) : String(next),
   };
 }
 
 export function parseUsername(body: Json): string {
-  const username = asText(asObject(body.form_data).username);
+  const username = asText(body.username) || asText(asObject(body.form_data).username);
   if (!username) throw new IgError('unexpected');
   return username;
 }
@@ -76,6 +77,14 @@ export function parseViewer(body: Json): Viewer {
 export function parseFriendship(body: Json): Friendship {
   if (typeof body.following !== 'boolean' || typeof body.followed_by !== 'boolean') throw new IgError('unexpected');
   return { following: body.following, followedBy: body.followed_by };
+}
+
+export function parseFollowedBy(body: Json, asked: string[]): Set<string> {
+  const statuses = asObject(body.friendship_statuses);
+  const answers = asked.map((id) => [id, asObject(statuses[id]).followed_by] as const);
+  // A missing answer must not pass for "does not follow".
+  if (answers.some(([, answer]) => typeof answer !== 'boolean')) throw new IgError('unexpected');
+  return new Set(answers.filter(([, answer]) => answer).map(([id]) => id));
 }
 
 /** Instagram may answer 200 without applying the action, so the returned state is what counts. */

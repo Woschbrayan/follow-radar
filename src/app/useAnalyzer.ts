@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbort, messageOf } from '../core/errors';
 import { nonFollowers, updateLost } from '../core/lists';
-import { runScan, type Checkpoint } from '../core/scan';
+import { emptyCheckpoint, runScan, type Checkpoint } from '../core/scan';
 import type { Account, LostFollower, Scan } from '../core/types';
 import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outcome } from '../core/unfollow';
 import { chromeGateway } from '../platform/chromeGateway';
@@ -98,13 +98,7 @@ export function useAnalyzer() {
     const controller = (control.current = new AbortController());
     setNotice(null);
     setProgress(
-      checkpoint.current ?? {
-        viewer: { id: '', username: '', avatar: '', followerCount: null, followingCount: null },
-        kind: 'followers',
-        cursor: null,
-        followers: [],
-        following: [],
-      },
+      checkpoint.current ?? emptyCheckpoint({ id: '', username: '', avatar: '', followerCount: null, followingCount: null }),
     );
     try {
       const result = await runScan({
@@ -112,6 +106,7 @@ export function useAnalyzer() {
         sleep,
         signal: controller.signal,
         resume: checkpoint.current,
+        previousFollowers: async (id) => (await load(`scan:${id}`))?.followers ?? [],
         onProgress: (state) => {
           checkpoint.current = state;
           setProgress(state);
@@ -141,7 +136,7 @@ export function useAnalyzer() {
     } finally {
       control.current = null;
       setProgress(null);
-      setCanResume(checkpoint.current !== null && checkpoint.current.followers.length > 0);
+      setCanResume((checkpoint.current?.followers.accounts.length ?? 0) > 0);
     }
   }, [showKept, showScan]);
 

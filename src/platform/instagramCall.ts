@@ -2,6 +2,7 @@ export type Operation =
   | { type: 'username' }
   | { type: 'profile'; username: string }
   | { type: 'page'; kind: 'followers' | 'following'; cursor: string | null }
+  | { type: 'followed_by'; accountIds: string[] }
   | { type: 'friendship'; accountId: string }
   | { type: 'unfollow'; accountId: string };
 
@@ -24,6 +25,19 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
   if (expectedViewerId && expectedViewerId !== viewerId) return { type: 'account_changed' };
   if ('accountId' in operation && !/^\d+$/.test(operation.accountId)) return { type: 'network' };
 
+  if (operation.type === 'username') {
+    // The page already knows the account name, which saves a request that Instagram often refuses.
+    const fromData = [...document.scripts]
+      .map((script) => /"PolarisViewer",\[\],\{.{0,4000}?"username":"([\w.]+)"/s.exec(script.textContent ?? '')?.[1])
+      .find(Boolean);
+    const fromMenu = [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')]
+      .filter((link) => link.querySelector('img') && !link.closest('main, article'))
+      .map((link) => /^\/([\w.]+)\/$/.exec(link.getAttribute('href') ?? '')?.[1])
+      .find((name) => name && document.querySelector(`a[href="/${name}/"] img[alt*="${name}"]`));
+    const username = fromData ?? fromMenu;
+    if (username) return { type: 'response', viewerId, status: 200, body: { username }, redirectedToLogin: false };
+  }
+
   const headers: Record<string, string> = {
     // Public id of the Instagram web app, the same for everyone.
     'X-IG-App-ID': '936619743392459',
@@ -31,6 +45,7 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
     'X-CSRFToken': cookie('csrftoken'),
   };
   let method = 'GET';
+  let payload: string | undefined;
   let path: string;
   switch (operation.type) {
     case 'username':
@@ -40,23 +55,30 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
       path = `/api/v1/users/web_profile_info/?${new URLSearchParams({ username: operation.username })}`;
       break;
     case 'page': {
-      const query = new URLSearchParams({ count: '50' });
+      const query = new URLSearchParams({ count: '50', search_surface: 'follow_list_page' });
       if (operation.cursor) query.set('max_id', operation.cursor);
       path = `/api/v1/friendships/${viewerId}/${operation.kind}/?${query}`;
       break;
     }
+    case 'followed_by':
+      // A read, although Instagram takes it as a POST.
+      method = 'POST';
+      path = '/api/v1/friendships/show_many/';
+      payload = new URLSearchParams({ user_ids: operation.accountIds.join(',') }).toString();
+      break;
     case 'friendship':
       path = `/api/v1/friendships/show/${operation.accountId}/`;
       break;
     case 'unfollow':
       method = 'POST';
       path = `/api/v1/friendships/destroy/${operation.accountId}/`;
-      headers['Content-Type'] = 'application/x-www-form-urlencoded';
       break;
   }
 
+  if (method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded';
+
   try {
-    const response = await fetch(path, { method, headers, credentials: 'include', signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(path, { method, headers, body: payload, credentials: 'include', signal: AbortSignal.timeout(30_000) });
     const text = await response.text();
     let body: unknown = null;
     try {

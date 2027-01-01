@@ -5,6 +5,8 @@ export interface Account {
   avatar: string;
   verified: boolean;
   private: boolean;
+  /** Set when Instagram itself says so in the list. Its absence proves nothing. */
+  followsViewer?: true;
 }
 
 export interface Viewer {
@@ -31,6 +33,8 @@ export interface Friendship {
 export interface Gateway {
   viewer(): Promise<Viewer>;
   page(viewerId: string, kind: ListKind, cursor: string | null): Promise<Page>;
+  /** Which of these accounts follow the viewer right now. */
+  followedBy(viewerId: string, accountIds: string[]): Promise<Set<string>>;
   friendship(viewerId: string, accountId: string): Promise<Friendship>;
   unfollow(viewerId: string, accountId: string): Promise<void>;
 }

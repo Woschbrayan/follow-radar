@@ -34,6 +34,10 @@ export const demoGateway: Gateway = {
     const end = start + PAGE;
     return { accounts: lists[kind].slice(start, end), cursor: end < lists[kind].length ? String(end) : null };
   },
+  async followedBy(_viewerId, accountIds) {
+    await delay();
+    return new Set(accountIds.filter((id) => lists.followers.some((account) => account.id === id)));
+  },
   async friendship(_viewerId, accountId) {
     await delay();
     const has = (accounts: Account[]) => accounts.some((account) => account.id === accountId);

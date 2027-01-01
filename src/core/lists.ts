@@ -1,7 +1,12 @@
 import type { Account, LostFollower, Scan } from './types';
 
+export function followerIds(scan: Scan): Set<string> {
+  const confirmed = scan.following.filter((account) => account.followsViewer);
+  return new Set([...scan.followers, ...confirmed].map((account) => account.id));
+}
+
 export function nonFollowers(scan: Scan): Account[] {
-  const followers = new Set(scan.followers.map((account) => account.id));
+  const followers = followerIds(scan);
   return scan.following.filter((account) => !followers.has(account.id));
 }
 

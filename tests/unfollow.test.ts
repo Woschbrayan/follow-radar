@@ -9,6 +9,7 @@ function setup(states: Record<string, Friendship> = {}) {
   const gateway: Gateway = {
     viewer: vi.fn(),
     page: vi.fn(),
+    followedBy: vi.fn(),
     friendship: async (_viewer, id) => states[id] ?? { following: true, followedBy: false },
     unfollow,
   };
