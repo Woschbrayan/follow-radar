@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { FakeEstimate } from '../core/fake';
 import type { Account } from '../core/types';
 import { Avatar } from './Avatar';
 import { Icon } from './icons';
@@ -10,15 +11,17 @@ interface Props {
   followers: ReadonlySet<string>;
   following: ReadonlySet<string>;
   kept: ReadonlySet<string>;
+  fakes: ReadonlyMap<string, FakeEstimate>;
   noticedAt: ReadonlyMap<string, number> | null;
   busy: boolean;
   empty: string;
+  onExplain: (account: Account) => void;
   onToggleKept: (id: string) => void;
   onUnfollow: (account: Account) => void;
 }
 
 /** Mount with a new `key` when the list changes, so it starts again from the first rows. */
-export function AccountTable({ accounts, followers, following, kept, noticedAt, busy, empty, onToggleKept, onUnfollow }: Props) {
+export function AccountTable({ accounts, followers, following, kept, fakes, noticedAt, busy, empty, onExplain, onToggleKept, onUnfollow }: Props) {
   const [visible, setVisible] = useState(STEP);
   const end = useRef<HTMLDivElement>(null);
   const hasMore = visible < accounts.length;
@@ -41,12 +44,14 @@ export function AccountTable({ accounts, followers, following, kept, noticedAt, 
             <th>Perfil</th>
             <th className="col-name">Nome</th>
             <th>{noticedAt ? 'Percebido em' : 'Segue você'}</th>
+            <th>Chance de fake</th>
             <th className="col-actions">Ação</th>
           </tr>
         </thead>
         <tbody>
           {accounts.slice(0, visible).map((account, index) => {
             const isKept = kept.has(account.id);
+            const fake = fakes.get(account.id);
             const noticed = noticedAt?.get(account.id);
             return (
               <tr key={account.id}>
@@ -67,6 +72,13 @@ export function AccountTable({ accounts, followers, following, kept, noticedAt, 
                     <span className="badge yes">Segue você</span>
                   ) : (
                     <span className="badge no">Não segue você</span>
+                  )}
+                </td>
+                <td>
+                  {fake && (
+                    <button type="button" className={`fake ${fake.level}`} title="Ver os motivos" aria-label={`${fake.percent}% de chance de @${account.username} ser fake. Ver os motivos`} onClick={() => onExplain(account)}>
+                      <span className="track"><i style={{ width: `${fake.percent}%` }} /></span>{fake.percent}%
+                    </button>
                   )}
                 </td>
                 <td className="col-actions">

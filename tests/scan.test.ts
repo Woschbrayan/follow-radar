@@ -10,7 +10,7 @@ const page = (ids: string, cursor: string | null = null): Page => ({ accounts: [
 const ids = (accounts: { id: string }[]) => accounts.map((item) => item.id).join('');
 
 function start(read: Gateway['page'], who = viewer, extra: Partial<Parameters<typeof runScan>[0]> = {}, followedBy?: Gateway['followedBy']) {
-  const gateway: Gateway = { viewer: async () => who, page: read, followedBy: async () => new Set(), friendship: vi.fn(), unfollow: vi.fn(), ...(followedBy && { followedBy }) };
+  const gateway: Gateway = { viewer: async () => who, page: read, followedBy: async () => new Set(), friendship: vi.fn(), profile: vi.fn(), unfollow: vi.fn(), ...(followedBy && { followedBy }) };
   return runScan({ gateway, sleep: async () => {}, signal: new AbortController().signal, onProgress: () => {}, ...extra });
 }
 

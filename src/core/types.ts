@@ -7,6 +7,8 @@ export interface Account {
   private: boolean;
   /** Set when Instagram itself says so in the list. Its absence proves nothing. */
   followsViewer?: true;
+  /** Set when Instagram says the account has no photo of its own. */
+  noPhoto?: true;
 }
 
 export interface Viewer {
@@ -16,6 +18,13 @@ export interface Viewer {
   /** Totals shown on the profile; null when Instagram does not return them. */
   followerCount: number | null;
   followingCount: number | null;
+}
+
+export interface ProfileDetails {
+  posts: number;
+  followers: number;
+  following: number;
+  hasBio: boolean;
 }
 
 export type ListKind = 'followers' | 'following';
@@ -36,6 +45,7 @@ export interface Gateway {
   /** Which of these accounts follow the viewer right now. */
   followedBy(viewerId: string, accountIds: string[]): Promise<Set<string>>;
   friendship(viewerId: string, accountId: string): Promise<Friendship>;
+  profile(viewerId: string, username: string): Promise<ProfileDetails>;
   unfollow(viewerId: string, accountId: string): Promise<void>;
 }
 

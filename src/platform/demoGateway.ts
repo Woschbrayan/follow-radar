@@ -43,6 +43,11 @@ export const demoGateway: Gateway = {
     const has = (accounts: Account[]) => accounts.some((account) => account.id === accountId);
     return { following: has(lists.following), followedBy: has(lists.followers) };
   },
+  async profile(_viewerId, username) {
+    await delay();
+    const fake = username.length % 2 === 0;
+    return fake ? { posts: 0, followers: 12, following: 1900, hasBio: false } : { posts: 84, followers: 640, following: 510, hasBio: true };
+  },
   async unfollow(_viewerId, accountId) {
     await delay();
     if (!lists.following.some((account) => account.id === accountId)) throw new IgError('unexpected');

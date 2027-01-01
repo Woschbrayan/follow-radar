@@ -34,7 +34,7 @@ describe('lists', () => {
   });
 
   it('exports safe CSV', () => {
-    const csv = toCsv([account('1', { fullName: '=HYPERLINK("x")' })], () => true);
+    const csv = toCsv([account('1', { fullName: '=HYPERLINK("x")' })], { followsYou: () => true, fakePercent: () => 10 });
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
   });
 });

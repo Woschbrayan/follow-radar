@@ -1,24 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toCsv } from '../core/csv';
+import { estimateFake, SUSPICIOUS_FROM } from '../core/fake';
 import { followerIds, search } from '../core/lists';
 import type { Account } from '../core/types';
 import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
 import { AccountTable } from './AccountTable';
 import { Avatar } from './Avatar';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FakeDialog } from './FakeDialog';
 import { Icon } from './icons';
 import { ScanView } from './ScanView';
 import { isExtension } from '../platform/env';
 import { toggleModal } from '../platform/host';
 import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
 
-type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'protected';
+type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'fakes' | 'protected';
 
 const EMPTY: Record<View, string> = {
   following: 'Você ainda não segue ninguém.',
   non_followers: 'Todo mundo que você segue também segue você.',
   followers: 'Nenhum seguidor por aqui ainda.',
   lost: 'Ninguém deixou de seguir você entre as análises. Analise de novo em outro dia para comparar.',
+  fakes: 'Nenhuma conta com chance alta de ser fake.',
   protected: 'Nenhuma conta protegida. Use o escudo na lista para proteger alguém da limpeza.',
 };
 
@@ -29,18 +32,27 @@ export function App() {
   const { scan, lost, kept, run, progress, busy, notice, notFollowingBack } = analyzer;
   const [view, setView] = useState<View>('following');
   const [query, setQuery] = useState('');
+  const [explained, setExplained] = useState<Account | null>(null);
   const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
 
   const followers = useMemo(() => (scan ? followerIds(scan) : new Set<string>()), [scan]);
   const following = useMemo(() => new Set(scan?.following.map((account) => account.id)), [scan]);
+  const people = useMemo(
+    () => new Map([...lost.map((entry) => entry.account), ...(scan?.followers ?? []), ...(scan?.following ?? [])].map((account) => [account.id, account])),
+    [scan, lost],
+  );
+  const fakes = useMemo(
+    () => new Map([...people.values()].map((account) => [account.id, estimateFake(account, analyzer.profiles[account.id])])),
+    [people, analyzer.profiles],
+  );
   const noticedAt = useMemo(() => new Map(lost.map((entry) => [entry.account.id, entry.noticedAt])), [lost]);
 
   useEffect(() => {
-    if (!isExtension || pending) return;
+    if (!isExtension || pending || explained) return;
     const close = (event: KeyboardEvent) => event.key === 'Escape' && void toggleModal();
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [pending]);
+  }, [pending, explained]);
 
   if (!analyzer.ready) return null;
 
@@ -49,13 +61,18 @@ export function App() {
     non_followers: notFollowingBack,
     followers: scan?.followers ?? [],
     lost: lost.map((entry) => entry.account),
+    fakes: [...people.values()]
+      .filter((account) => (followers.has(account.id) || following.has(account.id)) && fakes.get(account.id)!.percent >= SUSPICIOUS_FROM)
+      .sort((a, b) => fakes.get(b.id)!.percent - fakes.get(a.id)!.percent),
     protected: (scan?.following ?? []).filter((account) => kept.has(account.id)),
   };
   const shown = search(lists[view], query);
+  const fakeFollowers = lists.fakes.filter((account) => followers.has(account.id)).length;
+  const fakeShare = followers.size ? Math.round((fakeFollowers / followers.size) * 100) : 0;
   const removable = (accounts: Account[]) => accounts.filter((account) => !kept.has(account.id));
 
   const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([toCsv(shown, (id) => followers.has(id))], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([toCsv(shown, { followsYou: (id) => followers.has(id), fakePercent: (id) => fakes.get(id)!.percent })], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `follow-radar-${view.replace('_', '-')}.csv`;
@@ -68,6 +85,7 @@ export function App() {
     ['non_followers', 'Não seguem você'],
     ['followers', 'Seguidores'],
     ['lost', 'Deixaram de seguir'],
+    ['fakes', 'Possíveis fakes'],
     ['protected', 'Protegidos'],
   ];
 
@@ -136,6 +154,7 @@ export function App() {
               <Stat label="Seguindo" value={scan.following.length} />
               <Stat label="Não seguem você" value={notFollowingBack.length} tone="danger" />
               <Stat label="Deixaram de seguir" value={lost.length} />
+              <Stat label="Possíveis fakes" value={lists.fakes.length} note={`${fakeShare}% dos seus seguidores`} />
             </section>
 
             {!scan.complete && (
@@ -155,7 +174,7 @@ export function App() {
                 </nav>
                 <label className="search">
                   <Icon name="search" />
-                  <input type="search" placeholder="Buscar por usuário ou nome" aria-label="Buscar por usuário ou nome" value={query} onChange={(event) => setQuery(event.target.value)} />
+                  <input type="search" placeholder="Buscar conta" aria-label="Buscar por usuário ou nome" value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
               </div>
               <AccountTable
@@ -164,6 +183,8 @@ export function App() {
                 followers={followers}
                 following={following}
                 kept={kept}
+                fakes={fakes}
+                onExplain={setExplained}
                 noticedAt={view === 'lost' ? noticedAt : null}
                 busy={busy}
                 empty={query ? 'Nenhuma conta encontrada nessa busca.' : EMPTY[view]}
@@ -175,6 +196,16 @@ export function App() {
           </>
         )}
       </main>
+
+      {explained && (
+        <FakeDialog
+          account={explained}
+          details={analyzer.profiles[explained.id]}
+          busy={busy}
+          onCheck={analyzer.checkProfile}
+          onClose={() => setExplained(null)}
+        />
+      )}
 
       {pending && (
         <ConfirmDialog
@@ -198,11 +229,12 @@ function describe({ batch, accounts }: { batch: Batch; accounts: Account[] }, in
     : { title: `Deixar de seguir todas as ${plural(accounts.length)}?`, text: `Isso inclui quem segue você. ${pace}`, action: 'Deixar de seguir todos', typed: String(accounts.length) };
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone?: 'danger' }) {
+function Stat({ label, value, tone, note }: { label: string; value: number; note?: string; tone?: 'danger' }) {
   return (
     <div className="stat card">
       <span>{label}</span>
       <strong className={tone}>{value.toLocaleString('pt-BR')}</strong>
+      {note && <small className="muted">{note}</small>}
     </div>
   );
 }

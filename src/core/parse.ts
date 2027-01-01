@@ -1,5 +1,5 @@
 import { IgError } from './errors';
-import type { Account, Friendship, Page, Viewer } from './types';
+import type { Account, Friendship, Page, ProfileDetails, Viewer } from './types';
 
 type Json = Record<string, unknown>;
 
@@ -42,6 +42,7 @@ export function parseAccount(value: unknown): Account | null {
     verified: user.is_verified === true,
     private: user.is_private === true,
     ...(asObject(user.friendship_status).followed_by === true && { followsViewer: true as const }),
+    ...(user.has_anonymous_profile_picture === true && { noPhoto: true as const }),
   };
 }
 
@@ -72,6 +73,16 @@ export function parseViewer(body: Json): Viewer {
     followerCount: asCount(asObject(user.edge_followed_by).count),
     followingCount: asCount(asObject(user.edge_follow).count),
   };
+}
+
+export function parseProfile(body: Json): ProfileDetails {
+  const user = asObject(asObject(body.data).user);
+  const posts = asCount(asObject(user.edge_owner_to_timeline_media).count);
+  const followers = asCount(asObject(user.edge_followed_by).count);
+  const following = asCount(asObject(user.edge_follow).count);
+  // A missing number must not count as zero posts or zero followers.
+  if (posts === null || followers === null || following === null) throw new IgError('unexpected');
+  return { posts, followers, following, hasBio: asText(user.biography).trim() !== '' };
 }
 
 export function parseFriendship(body: Json): Friendship {

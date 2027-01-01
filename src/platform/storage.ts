@@ -1,4 +1,4 @@
-import type { LostFollower, Scan } from '../core/types';
+import type { LostFollower, ProfileDetails, Scan } from '../core/types';
 import { isExtension } from './env';
 
 export interface Daily {
@@ -13,6 +13,7 @@ interface Schema {
   [scan: `scan:${string}`]: Scan;
   [lost: `lost:${string}`]: LostFollower[];
   [kept: `protected:${string}`]: string[];
+  [profiles: `profiles:${string}`]: Record<string, ProfileDetails>;
   [daily: `daily:${string}`]: Daily;
 }
 

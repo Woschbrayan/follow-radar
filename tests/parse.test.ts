@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '../public/manifest.json';
 import pkg from '../package.json';
-import { assertUnfollowed, parseAccount, parseFollowedBy, parsePage, unwrap } from '../src/core/parse';
+import { assertUnfollowed, parseAccount, parseFollowedBy, parsePage, parseProfile, unwrap } from '../src/core/parse';
 
 const response = (status: number, body: unknown, redirectedToLogin = false) => () => unwrap({ status, body, redirectedToLogin });
 
@@ -40,6 +40,10 @@ describe('parse', () => {
   it('does not take a missing answer for "does not follow"', () => {
     expect(parseFollowedBy({ friendship_statuses: { 1: { followed_by: true }, 2: { followed_by: false } } }, ['1', '2'])).toEqual(new Set(['1']));
     expect(() => parseFollowedBy({ friendship_statuses: { 1: {} } }, ['1'])).toThrow();
+  });
+
+  it('does not take missing profile numbers for zero', () => {
+    expect(() => parseProfile({ data: { user: { biography: '' } } })).toThrow();
   });
 
   it('only accepts an unfollow Instagram confirms', () => {

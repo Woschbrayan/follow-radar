@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbort, messageOf } from '../core/errors';
 import { nonFollowers, updateLost } from '../core/lists';
 import { emptyCheckpoint, runScan, type Checkpoint } from '../core/scan';
-import type { Account, LostFollower, Scan } from '../core/types';
+import type { Account, LostFollower, ProfileDetails, Scan } from '../core/types';
 import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outcome } from '../core/unfollow';
 import { chromeGateway } from '../platform/chromeGateway';
 import { demoGateway } from '../platform/demoGateway';
@@ -36,6 +36,7 @@ export function useAnalyzer() {
   const [scan, setScan] = useState<Scan | null>(null);
   const [lost, setLost] = useState<LostFollower[]>([]);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [profiles, setProfiles] = useState<Record<string, ProfileDetails>>({});
   const [interval, setIntervalSeconds] = useState(DEFAULT_INTERVAL_S);
   const [usedToday, setUsedToday] = useState(0);
   const [progress, setProgress] = useState<Checkpoint | null>(null);
@@ -64,15 +65,17 @@ export function useAnalyzer() {
       const [viewerId, savedInterval] = await Promise.all([load('lastViewer'), load('interval')]);
       if (savedInterval) setIntervalSeconds(clampInterval(savedInterval));
       if (viewerId) {
-        const [savedScan, savedLost, savedKept, used] = await Promise.all([
+        const [savedScan, savedLost, savedKept, savedProfiles, used] = await Promise.all([
           load(`scan:${viewerId}`),
           load(`lost:${viewerId}`),
           load(`protected:${viewerId}`),
+          load(`profiles:${viewerId}`),
           unfollowedToday(viewerId),
         ]);
         showScan(savedScan);
         setLost(savedLost ?? []);
         showKept(new Set(savedKept ?? []));
+        setProfiles(savedProfiles ?? {});
         setUsedToday(used);
       }
       setReady(true);
@@ -114,10 +117,11 @@ export function useAnalyzer() {
       });
       checkpoint.current = null;
       const id = result.viewer.id;
-      const [previous, previousLost, savedKept, used] = await Promise.all([
+      const [previous, previousLost, savedKept, savedProfiles, used] = await Promise.all([
         load(`scan:${id}`),
         load(`lost:${id}`),
         load(`protected:${id}`),
+        load(`profiles:${id}`),
         unfollowedToday(id),
       ]);
       const nextLost = updateLost(previousLost ?? [], previous, result);
@@ -127,6 +131,7 @@ export function useAnalyzer() {
       showScan(result);
       setLost(nextLost);
       showKept(new Set(savedKept ?? []));
+      setProfiles(savedProfiles ?? {});
       setUsedToday(used);
     } catch (error) {
       if (!isAbort(error)) console.error(error);
@@ -218,6 +223,15 @@ export function useAnalyzer() {
     [showKept],
   );
 
+  const checkProfile = useCallback(async (account: Account) => {
+    const viewerId = scanRef.current?.viewer.id;
+    if (!viewerId) return;
+    const details = await gateway.profile(viewerId, account.username);
+    const next = { ...(await load(`profiles:${viewerId}`)), [account.id]: details };
+    await save(`profiles:${viewerId}`, next);
+    setProfiles(next);
+  }, []);
+
   const changeInterval = useCallback((seconds: number) => {
     const next = clampInterval(seconds);
     setIntervalSeconds(next);
@@ -226,9 +240,9 @@ export function useAnalyzer() {
   }, []);
 
   return {
-    ready, scan, lost, kept, interval, usedToday, progress, run, notice, canResume, busy,
+    ready, scan, lost, kept, profiles, interval, usedToday, progress, run, notice, canResume, busy,
     notFollowingBack: scan ? nonFollowers(scan) : [],
-    analyze, unfollow, stop, toggleKept, changeInterval,
+    analyze, unfollow, stop, toggleKept, changeInterval, checkProfile,
     dismissNotice: () => setNotice(null),
   };
 }

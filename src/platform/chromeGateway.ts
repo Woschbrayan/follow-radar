@@ -1,5 +1,5 @@
 import { IgError } from '../core/errors';
-import { assertUnfollowed, parseFollowedBy, parseFriendship, parsePage, parseUsername, parseViewer, unwrap } from '../core/parse';
+import { assertUnfollowed, parseFollowedBy, parseFriendship, parsePage, parseProfile, parseUsername, parseViewer, unwrap } from '../core/parse';
 import type { Gateway, Viewer } from '../core/types';
 import { hostTab } from './host';
 import { instagramCall, type Operation } from './instagramCall';
@@ -64,5 +64,6 @@ export const chromeGateway: Gateway = {
   },
   followedBy: async (viewerId, accountIds) => parseFollowedBy(await call({ type: 'followed_by', accountIds }, viewerId), accountIds),
   friendship: async (viewerId, accountId) => parseFriendship(await call({ type: 'friendship', accountId }, viewerId)),
+  profile: async (viewerId, username) => parseProfile(await call({ type: 'profile', username }, viewerId)),
   unfollow: async (viewerId, accountId) => assertUnfollowed(await call({ type: 'unfollow', accountId }, viewerId)),
 };

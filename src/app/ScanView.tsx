@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Checkpoint, ListProgress } from '../core/scan';
 import type { Account } from '../core/types';
 import { Avatar } from './Avatar';
@@ -116,7 +116,47 @@ export function ScanView({ progress, onStop }: { progress: Checkpoint; onStop: (
         </div>
         <p className="muted hint">Pode fechar esta janela. Só mantenha a página do Instagram aberta.</p>
       </div>
+
+      <Unmatched progress={progress} />
     </section>
+  );
+}
+
+const MAX_FACES = 14;
+
+/**
+ * Accounts the person follows that have not shown up among the followers. The list shrinks while followers
+ * are read, so until that ends it only says who might not follow back.
+ */
+function Unmatched({ progress }: { progress: Checkpoint }) {
+  const followers = progress.followers.accounts;
+  const following = progress.following.accounts;
+  const unmatched = useMemo(() => {
+    const known = new Set(followers.map((account) => account.id));
+    return following.filter((account) => !account.followsViewer && !known.has(account.id));
+  }, [followers, following]);
+  const count = useCountUp(unmatched.length);
+  const certain = progress.followers.done && progress.following.done;
+  if (following.length === 0) return null;
+  return (
+    <div className="unmatched">
+      <div>
+        <strong>{format(count)}</strong>
+        <span>
+          <b>{certain ? 'Não seguem você' : 'Podem não seguir você'}</b>
+          <small>{certain ? 'Você segue, mas não recebe de volta' : 'Cada pessoa sai daqui quando aparece nos seus seguidores'}</small>
+        </span>
+      </div>
+      <ul>
+        {unmatched.slice(0, MAX_FACES).map((account) => (
+          <li key={account.id}>
+            <Avatar url={account.avatar} name={account.username} />
+            <span>@{account.username}</span>
+          </li>
+        ))}
+        {unmatched.length > MAX_FACES && <li className="rest"><span className="avatar">+{format(unmatched.length - MAX_FACES)}</span></li>}
+      </ul>
+    </div>
   );
 }
 
