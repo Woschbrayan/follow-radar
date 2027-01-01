@@ -1,3 +1,4 @@
+import type { FollowStatus } from './check';
 import type { Account } from './types';
 
 export type SortColumn = 'username' | 'name' | 'follows' | 'fake';
@@ -26,14 +27,16 @@ export function nextSort(current: Sort, column: SortColumn): Sort {
 }
 
 interface Facts {
-  followsYou: (id: string) => boolean;
+  status: (id: string) => FollowStatus;
   fakePercent: (id: string) => number;
 }
+
+const RANK: Record<FollowStatus, number> = { not_following: 0, unknown: 1, follows: 2 };
 
 const { compare } = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
 /** Ties keep the original order. */
-export function sortAccounts(accounts: Account[], sort: Sort, { followsYou, fakePercent }: Facts): Account[] {
+export function sortAccounts(accounts: Account[], sort: Sort, { status, fakePercent }: Facts): Account[] {
   if (sort === 'default') return accounts;
   if (sort === 'verified') return accounts.toSorted((a, b) => Number(b.verified) - Number(a.verified));
   const [column, direction] = sort.split(':') as [SortColumn, 'asc' | 'desc'];
@@ -49,7 +52,7 @@ export function sortAccounts(accounts: Account[], sort: Sort, { followsYou, fake
         return sign * compare(left, right);
       }
       case 'follows':
-        return sign * (Number(followsYou(a.id)) - Number(followsYou(b.id)));
+        return sign * (RANK[status(a.id)] - RANK[status(b.id)]);
       case 'fake':
         return sign * (fakePercent(a.id) - fakePercent(b.id));
     }

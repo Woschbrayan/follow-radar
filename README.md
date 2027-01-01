@@ -5,7 +5,7 @@ Chrome extension by [Wosch Software](https://woschsoftware.com) that shows who d
 ## Features
 
 - Lists for following, not following back, followers, lost followers and protected accounts, with search and sorting.
-- Lost followers: each complete scan is compared with the previous one.
+- Lost followers: followers missing since the previous scan, each confirmed on Instagram.
 - Unfollow one account, everyone who does not follow back, or everyone.
 - Estimated chance of each account being fake, with the reasons. It is a heuristic over visible signals, not proof.
 - Protected accounts are always skipped.
@@ -31,6 +31,8 @@ Lists are stored only in the browser. There is no server, account or analytics.
 
 The modal is an extension page in an iframe, isolated from Instagram's own code. Closing it only hides it, so work in progress continues. Requests run in the same tab with the session already open there. The extension never asks for or stores the password.
 
+An account is only shown as not following back after Instagram confirms it for that account. Being absent from the followers list is not enough, because Instagram may cut or shuffle it; until then the account is shown as unconfirmed.
+
 Safeguards for bulk actions:
 
 - Every batch needs confirmation, and can be stopped at any time.
@@ -42,7 +44,7 @@ Safeguards for bulk actions:
 
 - It uses the endpoints of Instagram's own website, which are undocumented and can change without notice.
 - Instagram's terms restrict automated access, and it may limit accounts that perform many actions. Use it at your own risk and only on your own account.
-- Instagram may return fewer accounts than the profile total. The analyzer warns when that happens.
+- Instagram may return fewer accounts than the profile total. The analyzer warns when that happens and checks the accounts you follow one by one, which takes longer.
 
 Follow Radar is not affiliated with Instagram or Meta.
 

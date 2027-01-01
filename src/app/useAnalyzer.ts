@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isAbort, messageOf } from '../core/errors';
-import { nonFollowers, updateLost } from '../core/lists';
+import { applyAnswer, followStatus, pendingChecks, runCheck, type FollowStatus } from '../core/check';
+import { missingFollowers } from '../core/lists';
 import { emptyCheckpoint, runScan, type Checkpoint } from '../core/scan';
 import type { Account, LostFollower, ProfileDetails, Scan } from '../core/types';
 import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outcome } from '../core/unfollow';
@@ -16,6 +17,12 @@ const gateway = isExtension ? chromeGateway : demoGateway;
 
 export type Batch = 'non_followers' | 'everyone' | 'single';
 export type Notice = { tone: 'info' | 'error'; text: string };
+
+export interface Checking {
+  total: number;
+  done: number;
+  waitingUntil: number | null;
+}
 
 export interface Run {
   batch: Batch;
@@ -40,12 +47,14 @@ export function useAnalyzer() {
   const [interval, setIntervalSeconds] = useState(DEFAULT_INTERVAL_S);
   const [usedToday, setUsedToday] = useState(0);
   const [progress, setProgress] = useState<Checkpoint | null>(null);
+  const [checking, setChecking] = useState<Checking | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [canResume, setCanResume] = useState(false);
 
   // Long-running work reads these instead of the values captured when it started.
   const scanRef = useRef<Scan | null>(null);
+  const lostRef = useRef<LostFollower[]>([]);
   const keptRef = useRef(kept);
   const checkpoint = useRef<Checkpoint | null>(null);
   const control = useRef<AbortController | null>(null);
@@ -53,6 +62,11 @@ export function useAnalyzer() {
   const showScan = useCallback((next: Scan | null) => {
     scanRef.current = next;
     setScan(next);
+  }, []);
+
+  const showLost = useCallback((next: LostFollower[]) => {
+    lostRef.current = next;
+    setLost(next);
   }, []);
 
   const showKept = useCallback((next: ReadonlySet<string>) => {
@@ -73,16 +87,16 @@ export function useAnalyzer() {
           unfollowedToday(viewerId),
         ]);
         showScan(savedScan);
-        setLost(savedLost ?? []);
+        showLost(savedLost ?? []);
         showKept(new Set(savedKept ?? []));
         setProfiles(savedProfiles ?? {});
         setUsedToday(used);
       }
       setReady(true);
     })();
-  }, [showKept, showScan]);
+  }, [showKept, showLost, showScan]);
 
-  const busy = progress !== null || run !== null;
+  const busy = progress !== null || checking !== null || run !== null;
 
   // The modal can be closed while work goes on, so the toolbar icon shows it is still running.
   useEffect(() => {
@@ -96,8 +110,8 @@ export function useAnalyzer() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  const startScan = useCallback(async () => {
-    if (control.current) return;
+  const startScan = useCallback(async (): Promise<boolean> => {
+    if (control.current) return false;
     const controller = (control.current = new AbortController());
     setNotice(null);
     setProgress(
@@ -109,7 +123,6 @@ export function useAnalyzer() {
         sleep,
         signal: controller.signal,
         resume: checkpoint.current,
-        previousFollowers: async (id) => (await load(`scan:${id}`))?.followers ?? [],
         onProgress: (state) => {
           checkpoint.current = state;
           setProgress(state);
@@ -124,26 +137,70 @@ export function useAnalyzer() {
         load(`profiles:${id}`),
         unfollowedToday(id),
       ]);
-      const nextLost = updateLost(previousLost ?? [], previous, result);
+      const current: Scan = { ...result, notFollowing: [], missing: missingFollowers(previous, result) };
+      const present = new Set(current.followers.map((account) => account.id));
+      const nextLost = (previousLost ?? []).filter((entry) => !present.has(entry.account.id));
       await save(`lost:${id}`, nextLost);
-      await save(`scan:${id}`, result);
+      await save(`scan:${id}`, current);
       await save('lastViewer', id);
-      showScan(result);
-      setLost(nextLost);
+      showScan(current);
+      showLost(nextLost);
       showKept(new Set(savedKept ?? []));
       setProfiles(savedProfiles ?? {});
       setUsedToday(used);
+      return true;
     } catch (error) {
       if (!isAbort(error)) console.error(error);
       setNotice(
         isAbort(error) ? { tone: 'info', text: 'Análise pausada. Continue quando quiser, sem recarregar a página.' } : { tone: 'error', text: messageOf(error) },
       );
+      return false;
     } finally {
       control.current = null;
       setProgress(null);
       setCanResume((checkpoint.current?.followers.accounts.length ?? 0) > 0);
     }
-  }, [showKept, showScan]);
+  }, [showKept, showLost, showScan]);
+
+  const startCheck = useCallback(async () => {
+    const start = scanRef.current;
+    if (!start || control.current) return;
+    const total = pendingChecks(start).length;
+    if (total === 0) return;
+    const controller = (control.current = new AbortController());
+    const viewerId = start.viewer.id;
+    const former = new Set((start.missing ?? []).map((account) => account.id));
+    setNotice(null);
+    setChecking({ total, done: 0, waitingUntil: null });
+    try {
+      await runCheck({
+        gateway,
+        scan: start,
+        sleep,
+        signal: controller.signal,
+        onWait: (waitingUntil) => setChecking((state) => state && { ...state, waitingUntil }),
+        onAnswer: async (account, follows) => {
+          const next = applyAnswer(scanRef.current!, account, follows);
+          showScan(next);
+          setChecking((state) => state && { ...state, done: state.done + 1 });
+          await save(`scan:${viewerId}`, next);
+          if (!follows && former.has(account.id)) {
+            const others = lostRef.current.filter((entry) => entry.account.id !== account.id);
+            showLost([{ account, noticedAt: Date.now() }, ...others]);
+            await save(`lost:${viewerId}`, lostRef.current);
+          }
+        },
+      });
+    } catch (error) {
+      if (!isAbort(error)) {
+        console.error(error);
+        setNotice({ tone: 'error', text: messageOf(error) });
+      }
+    } finally {
+      control.current = null;
+      setChecking(null);
+    }
+  }, [showLost, showScan]);
 
   const startUnfollow = useCallback(
     async (batch: Batch, accounts: Account[]) => {
@@ -171,7 +228,7 @@ export function useAnalyzer() {
             const latest = scanRef.current!;
             const next: Scan =
               outcome === 'follows_you'
-                ? { ...latest, followers: [...latest.followers, account] }
+                ? applyAnswer(latest, account, true)
                 : { ...latest, following: latest.following.filter((item) => item.id !== account.id) };
             showScan(next);
             if (outcome === 'unfollowed') {
@@ -206,7 +263,14 @@ export function useAnalyzer() {
   const alone = useCallback(async (work: () => Promise<void>) => {
     if (!(await exclusively(work))) setNotice({ tone: 'error', text: 'O Follow Radar já está trabalhando em outra aba do Instagram.' });
   }, []);
-  const analyze = useCallback(() => alone(startScan), [alone, startScan]);
+  const analyze = useCallback(
+    () =>
+      alone(async () => {
+        if (await startScan()) await startCheck();
+      }),
+    [alone, startCheck, startScan],
+  );
+  const check = useCallback(() => alone(startCheck), [alone, startCheck]);
   const unfollow = useCallback((batch: Batch, accounts: Account[]) => alone(() => startUnfollow(batch, accounts)), [alone, startUnfollow]);
 
   const stop = useCallback(() => control.current?.abort(), []);
@@ -239,10 +303,16 @@ export function useAnalyzer() {
     return next;
   }, []);
 
+  const { status, notFollowingBack, unconfirmed } = useMemo(() => {
+    const status = scan ? followStatus(scan) : () => 'unknown' as const;
+    const withStatus = (wanted: FollowStatus) => (scan?.following ?? []).filter((account) => status(account.id) === wanted);
+    return { status, notFollowingBack: withStatus('not_following'), unconfirmed: withStatus('unknown') };
+  }, [scan]);
+
   return {
     ready, scan, lost, kept, profiles, interval, usedToday, progress, run, notice, canResume, busy,
-    notFollowingBack: scan ? nonFollowers(scan) : [],
-    analyze, unfollow, stop, toggleKept, changeInterval, checkProfile,
+    status, notFollowingBack, unconfirmed, checking,
+    analyze, check, unfollow, stop, toggleKept, changeInterval, checkProfile,
     dismissNotice: () => setNotice(null),
   };
 }

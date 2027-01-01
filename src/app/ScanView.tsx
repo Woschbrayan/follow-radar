@@ -79,7 +79,7 @@ export function ScanView({ progress, onStop }: { progress: Checkpoint; onStop: (
       : total === 0
         ? 'Conectando com o Instagram'
         : followers.done && following.done
-          ? 'Conferindo quem segue você'
+          ? 'Finalizando as listas'
           : followers.pass > 1 || following.pass > 1
             ? 'Conferindo se ficou alguém de fora'
             : 'Lendo suas listas';
@@ -136,15 +136,14 @@ function Unmatched({ progress }: { progress: Checkpoint }) {
     return following.filter((account) => !account.followsViewer && !known.has(account.id));
   }, [followers, following]);
   const count = useCountUp(unmatched.length);
-  const certain = progress.followers.done && progress.following.done;
   if (following.length === 0) return null;
   return (
     <div className="unmatched">
       <div>
         <strong>{format(count)}</strong>
         <span>
-          <b>{certain ? 'Não seguem você' : 'Podem não seguir você'}</b>
-          <small>{certain ? 'Você segue, mas não recebe de volta' : 'Cada pessoa sai daqui quando aparece nos seus seguidores'}</small>
+          <b>Podem não seguir você</b>
+          <small>Cada pessoa sai daqui quando aparece nos seus seguidores. No fim, confiro uma por uma.</small>
         </span>
       </div>
       <ul>

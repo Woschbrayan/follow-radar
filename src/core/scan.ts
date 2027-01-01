@@ -8,7 +8,6 @@ export interface ListProgress {
   repeated: number;
   pass: number;
   done: boolean;
-  settled: boolean;
 }
 
 /** What was read so far, so an interrupted scan can continue from the same page. */
@@ -25,17 +24,13 @@ interface Options {
   sleep: Sleep;
   signal: AbortSignal;
   onProgress: (checkpoint: Checkpoint) => void;
-  /** Followers of the last scan, checked again before anyone is reported as lost. */
-  previousFollowers?: (viewerId: string) => Promise<Account[]>;
   resume?: Checkpoint | null;
   random?: () => number;
 }
 
 const PAGE_DELAY_MS = 600;
 const PAGE_JITTER_MS = 400;
-const MAX_PASSES = 2;
-const CHECK_CHUNK = 20;
-const MAX_CHECKS = 300;
+const MAX_PASSES = 5;
 /** Pages in a row without anyone new before the first pass is given up. */
 const MAX_STALE_PAGES = 4;
 const RATE_LIMIT_WAITS_MS = [30_000, 60_000, 120_000];
@@ -43,7 +38,7 @@ const NETWORK_WAITS_MS = [2_000, 8_000];
 /** Profile totals include deactivated accounts, which the lists leave out. */
 const COMPLETE_RATIO = 0.97;
 
-const emptyList = (): ListProgress => ({ accounts: [], cursor: null, repeated: 0, pass: 1, done: false, settled: false });
+const emptyList = (): ListProgress => ({ accounts: [], cursor: null, repeated: 0, pass: 1, done: false });
 
 export const emptyCheckpoint = (viewer: Viewer): Checkpoint => ({
   viewer,
@@ -52,7 +47,7 @@ export const emptyCheckpoint = (viewer: Viewer): Checkpoint => ({
   waitingUntil: null,
 });
 
-export async function runScan({ gateway, sleep, signal, onProgress, previousFollowers, resume, random = Math.random }: Options): Promise<Scan> {
+export async function runScan({ gateway, sleep, signal, onProgress, resume, random = Math.random }: Options): Promise<Scan> {
   const viewer = await gateway.viewer();
   const state: Checkpoint =
     resume && resume.viewer.id === viewer.id ? { ...resume, viewer, waitingUntil: null } : emptyCheckpoint(viewer);
@@ -97,9 +92,11 @@ export async function runScan({ gateway, sleep, signal, onProgress, previousFoll
       const before = known.size;
       const cursors = new Set<string>();
       let repeated = 0;
+      let requests = 0;
       let stale = 0;
       do {
         const page = await readPage(kind, list.cursor);
+        requests += 1;
         const fresh = page.accounts.filter((account) => !known.has(account.id) && known.add(account.id));
         repeated += page.accounts.length - fresh.length;
         stale = fresh.length === 0 ? stale + 1 : 0;
@@ -114,11 +111,10 @@ export async function runScan({ gateway, sleep, signal, onProgress, previousFoll
         if (list.cursor !== null) await sleep(PAGE_DELAY_MS + random() * PAGE_JITTER_MS, either);
       } while (list.cursor !== null);
 
-      // Without repeats the order held still, so nobody was skipped.
-      const foundNobody = list.pass > 1 && known.size === before;
-      const reachedTotal = total !== null && known.size >= total;
-      list.settled = repeated === 0 || foundNobody || reachedTotal;
-      list.done = list.settled || list.pass >= MAX_PASSES;
+      // Reading again is worth it while each request still finds someone; the rest is asked one by one later.
+      const short = total === null ? repeated > 0 : known.size < total;
+      const paidOff = known.size - before >= requests;
+      list.done = !short || !paidOff || list.pass >= MAX_PASSES;
       if (!list.done) {
         list.pass += 1;
         await sleep(PAGE_DELAY_MS, either);
@@ -141,37 +137,6 @@ export async function runScan({ gateway, sleep, signal, onProgress, previousFoll
   const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
   if (failures.length > 0) throw failures.find((reason) => !isAbort(reason)) ?? failures[0];
 
-  const verified = state.followers.settled || (await checkDoubts());
-
-  /**
-   * After a shuffled read, some followers are still missing. Instead of reading everything again, this asks
-   * only about the accounts that would otherwise be shown as not following, or as lost since the last scan.
-   */
-  async function checkDoubts(): Promise<boolean> {
-    const known = new Set(state.followers.accounts.map((account) => account.id));
-    const previous = (await previousFollowers?.(viewer.id)) ?? [];
-    const doubts = new Map(
-      [...previous, ...state.following.accounts.filter((account) => !account.followsViewer)]
-        .filter((account) => !known.has(account.id))
-        .map((account) => [account.id, account]),
-    );
-    if (doubts.size > MAX_CHECKS) return false;
-    const ids = [...doubts.keys()];
-    try {
-      for (let start = 0; start < ids.length; start += CHECK_CHUNK) {
-        const confirmed = await gateway.followedBy(viewer.id, ids.slice(start, start + CHECK_CHUNK));
-        state.followers.accounts = [...state.followers.accounts, ...[...confirmed].map((id) => doubts.get(id)!)];
-        publish();
-        await sleep(PAGE_DELAY_MS, signal);
-      }
-      return true;
-    } catch (error) {
-      if (isAbort(error)) throw error;
-      // The lists are still useful; the scan is just marked as incomplete.
-      return false;
-    }
-  }
-
   const reaches = (list: ListProgress, total: number | null) =>
     total === null || list.accounts.length >= Math.floor(total * COMPLETE_RATIO);
   return {
@@ -179,6 +144,6 @@ export async function runScan({ gateway, sleep, signal, onProgress, previousFoll
     followers: state.followers.accounts,
     following: state.following.accounts,
     finishedAt: Date.now(),
-    complete: verified && reaches(state.followers, viewer.followerCount) && reaches(state.following, viewer.followingCount),
+    complete: reaches(state.followers, viewer.followerCount) && reaches(state.following, viewer.followingCount),
   };
 }

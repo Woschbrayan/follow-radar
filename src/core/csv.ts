@@ -1,7 +1,8 @@
+import type { FollowStatus } from './check';
 import type { Account } from './types';
 
 interface Columns {
-  followsYou: (id: string) => boolean;
+  status: (id: string) => FollowStatus;
   fakePercent: (id: string) => number;
 }
 
@@ -11,14 +12,15 @@ function cell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export function toCsv(accounts: Account[], { followsYou, fakePercent }: Columns): string {
+export function toCsv(accounts: Account[], { status, fakePercent }: Columns): string {
   const yesNo = (value: boolean) => (value ? 'Sim' : 'Não');
+  const follows = { follows: 'Sim', not_following: 'Não', unknown: 'A confirmar' };
   const rows = accounts.map((account) => [
     account.username,
     account.fullName,
     yesNo(account.verified),
     yesNo(account.private),
-    yesNo(followsYou(account.id)),
+    follows[status(account.id)],
     `${fakePercent(account.id)}%`,
     `https://www.instagram.com/${account.username}/`,
   ]);

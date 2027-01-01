@@ -9,8 +9,8 @@ const noTotals: Viewer = { ...viewer, followerCount: null, followingCount: null 
 const page = (ids: string, cursor: string | null = null): Page => ({ accounts: [...ids].map((id) => account(id)), cursor });
 const ids = (accounts: { id: string }[]) => accounts.map((item) => item.id).join('');
 
-function start(read: Gateway['page'], who = viewer, extra: Partial<Parameters<typeof runScan>[0]> = {}, followedBy?: Gateway['followedBy']) {
-  const gateway: Gateway = { viewer: async () => who, page: read, followedBy: async () => new Set(), friendship: vi.fn(), profile: vi.fn(), unfollow: vi.fn(), ...(followedBy && { followedBy }) };
+function start(read: Gateway['page'], who = viewer, extra: Partial<Parameters<typeof runScan>[0]> = {}) {
+  const gateway: Gateway = { viewer: async () => who, page: read, followedBy: async () => new Set(), friendship: vi.fn(), profile: vi.fn(), unfollow: vi.fn() };
   return runScan({ gateway, sleep: async () => {}, signal: new AbortController().signal, onProgress: () => {}, ...extra });
 }
 
@@ -50,31 +50,7 @@ describe('runScan', () => {
     let calls = 0;
     const scan = await start(async (_id, kind) => (kind === 'followers' ? page(calls++ === 0 ? 'aa' : 'a') : page('ad')), { ...viewer, followerCount: 50 });
     expect(scan.complete).toBe(false);
-    expect(calls).toBeLessThanOrEqual(4);
-  });
-
-  describe('when a follower stays hidden by the shuffle', () => {
-    const shuffled: Gateway['page'] = async (_id, kind) => page(kind === 'followers' ? 'aa' : 'ad');
-    let turn = 0;
-    const neverSettles: Gateway['page'] = async (id, kind, cursor) =>
-      kind === 'followers' ? page(['aa', 'bb'][turn++ % 2]!) : shuffled(id, kind, cursor);
-    const previousFollowers = async () => [account('p'), account('q')];
-
-    it('asks only about the doubtful accounts', async () => {
-      turn = 0;
-      const ask = vi.fn(async () => new Set(['d', 'p']));
-      const scan = await start(neverSettles, noTotals, { previousFollowers }, ask);
-      expect(ask.mock.calls).toEqual([['1', ['p', 'q', 'd']]]);
-      expect([ids(scan.followers), scan.complete]).toEqual(['abdp', true]);
-    });
-
-    it('marks the scan incomplete when that check is refused', async () => {
-      turn = 0;
-      const scan = await start(neverSettles, noTotals, { previousFollowers }, async () => {
-        throw new IgError('unexpected');
-      });
-      expect([ids(scan.followers), scan.complete]).toEqual(['ab', false]);
-    });
+    expect(calls).toBeLessThanOrEqual(5);
   });
 
   it('ends when the cursors go around in circles', async () => {

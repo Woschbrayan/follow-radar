@@ -194,6 +194,10 @@ tbody tr:hover { background: #fafbfd; }
 .reasons .good .icon { color: var(--ok); }
 dialog .fake-note { font-size: 13px; }
 dialog .fake-error { color: #8f2424; }
+.badge.unknown { background: #eef1f6; color: #56607a; }
+.push { margin-left: auto; }
+.checking { flex-wrap: wrap; }
+.checking .track { flex: 1 1 100%; height: 6px; margin-right: 6px; background: #fff; }
 .empty, .more { margin: 0; padding: 48px 20px; text-align: center; color: var(--muted); }
 .footnote { margin: 0; color: var(--muted); font-size: 13px; }
 

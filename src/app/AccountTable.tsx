@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { FollowStatus } from '../core/check';
 import type { FakeEstimate } from '../core/fake';
 import type { Sort, SortColumn } from '../core/sort';
 import type { Account } from '../core/types';
@@ -9,7 +10,7 @@ const STEP = 100;
 
 interface Props {
   accounts: Account[];
-  followers: ReadonlySet<string>;
+  status: (id: string) => FollowStatus;
   following: ReadonlySet<string>;
   kept: ReadonlySet<string>;
   fakes: ReadonlyMap<string, FakeEstimate>;
@@ -24,7 +25,7 @@ interface Props {
 }
 
 /** Mount with a new `key` when the list changes, so it starts again from the first rows. */
-export function AccountTable({ accounts, followers, following, kept, fakes, sort, onSort, noticedAt, busy, empty, onExplain, onToggleKept, onUnfollow }: Props) {
+export function AccountTable({ accounts, status, following, kept, fakes, sort, onSort, noticedAt, busy, empty, onExplain, onToggleKept, onUnfollow }: Props) {
   const [visible, setVisible] = useState(STEP);
   const end = useRef<HTMLDivElement>(null);
   const hasMore = visible < accounts.length;
@@ -71,10 +72,8 @@ export function AccountTable({ accounts, followers, following, kept, fakes, sort
                 <td>
                   {noticed ? (
                     new Date(noticed).toLocaleDateString('pt-BR')
-                  ) : followers.has(account.id) ? (
-                    <span className="badge yes">Segue você</span>
                   ) : (
-                    <span className="badge no">Não segue você</span>
+                    <StatusBadge status={status(account.id)} />
                   )}
                 </td>
                 <td>
@@ -133,4 +132,10 @@ function SortHeader({ column, label, sort, onSort, className }: SortHeaderProps)
       </button>
     </th>
   );
+}
+
+function StatusBadge({ status }: { status: FollowStatus }) {
+  if (status === 'follows') return <span className="badge yes">Segue você</span>;
+  if (status === 'not_following') return <span className="badge no">Não segue você</span>;
+  return <span className="badge unknown" title="Não apareceu na lista de seguidores, mas o Instagram ainda não confirmou">A confirmar</span>;
 }

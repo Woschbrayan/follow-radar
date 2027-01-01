@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toCsv } from '../core/csv';
 import { estimateFake, SUSPICIOUS_FROM } from '../core/fake';
-import { followerIds, search } from '../core/lists';
+import { search } from '../core/lists';
 import { isSort, nextSort, SORT_LABELS, sortAccounts, type Sort } from '../core/sort';
 import type { Account } from '../core/types';
 import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
@@ -14,13 +14,13 @@ import { ScanView } from './ScanView';
 import { isExtension } from '../platform/env';
 import { toggleModal } from '../platform/host';
 import { load, save } from '../platform/storage';
-import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
+import { useAnalyzer, type Batch, type Checking, type Run } from './useAnalyzer';
 
 type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'fakes' | 'protected';
 
 const EMPTY: Record<View, string> = {
   following: 'Você ainda não segue ninguém.',
-  non_followers: 'Todo mundo que você segue também segue você.',
+  non_followers: 'Ninguém confirmado aqui até agora.',
   followers: 'Nenhum seguidor por aqui ainda.',
   lost: 'Ninguém deixou de seguir você entre as análises. Analise de novo em outro dia para comparar.',
   fakes: 'Nenhuma conta com chance alta de ser fake.',
@@ -31,14 +31,14 @@ const plural = (count: number) => `${count.toLocaleString('pt-BR')} ${count === 
 
 export function App() {
   const analyzer = useAnalyzer();
-  const { scan, lost, kept, run, progress, busy, notice, notFollowingBack } = analyzer;
+  const { scan, lost, kept, run, progress, busy, notice, notFollowingBack, unconfirmed, checking, status } = analyzer;
   const [view, setView] = useState<View>('following');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const [explained, setExplained] = useState<Account | null>(null);
   const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
 
-  const followers = useMemo(() => (scan ? followerIds(scan) : new Set<string>()), [scan]);
+  const followers = useMemo(() => new Set(scan?.followers.map((account) => account.id)), [scan]);
   const following = useMemo(() => new Set(scan?.following.map((account) => account.id)), [scan]);
   const people = useMemo(
     () => new Map([...lost.map((entry) => entry.account), ...(scan?.followers ?? []), ...(scan?.following ?? [])].map((account) => [account.id, account])),
@@ -78,7 +78,7 @@ export function App() {
       .sort((a, b) => fakes.get(b.id)!.percent - fakes.get(a.id)!.percent),
     protected: (scan?.following ?? []).filter((account) => kept.has(account.id)),
   };
-  const facts = { followsYou: (id: string) => followers.has(id), fakePercent: (id: string) => fakes.get(id)!.percent };
+  const facts = { status, fakePercent: (id: string) => fakes.get(id)!.percent };
   const shown = sortAccounts(search(lists[view], query), sort, facts);
   const fakeFollowers = lists.fakes.filter((account) => followers.has(account.id)).length;
   const fakeShare = followers.size ? Math.round((fakeFollowers / followers.size) * 100) : 0;
@@ -162,17 +162,28 @@ export function App() {
 
             {run && <RunProgress run={run} usedToday={analyzer.usedToday} onStop={analyzer.stop} />}
 
+            {checking ? (
+              <CheckProgress checking={checking} onStop={analyzer.stop} />
+            ) : (
+              unconfirmed.length > 0 && !run && (
+                <div className="notice warning" role="status">
+                  <span>{plural(unconfirmed.length)} ainda sem confirmação do Instagram. Ninguém é marcado como "Não segue você" sem isso.</span>
+                  <button type="button" className="button ghost push" disabled={busy} onClick={analyzer.check}>Conferir agora</button>
+                </div>
+              )
+            )}
+
             <section className="stats">
               <Stat label="Seguidores" value={scan.followers.length} />
               <Stat label="Seguindo" value={scan.following.length} />
-              <Stat label="Não seguem você" value={notFollowingBack.length} tone="danger" />
+              <Stat label="Não seguem você" value={notFollowingBack.length} tone="danger" note={unconfirmed.length > 0 ? `${unconfirmed.length.toLocaleString('pt-BR')} a confirmar` : 'Todos confirmados'} />
               <Stat label="Deixaram de seguir" value={lost.length} />
               <Stat label="Possíveis fakes" value={lists.fakes.length} note={`${fakeShare}% dos seus seguidores`} />
             </section>
 
-            {!scan.complete && (
+            {!scan.complete && scan.viewer.followerCount !== null && (
               <div className="notice warning" role="status">
-                O Instagram mostrou menos contas do que o total do seu perfil. Alguém marcado como "Não segue você" pode seguir; antes de cada ação em massa isso é conferido de novo.
+                O Instagram entregou {scan.followers.length.toLocaleString('pt-BR')} dos seus {scan.viewer.followerCount.toLocaleString('pt-BR')} seguidores. A aba Seguidores pode estar sem algumas pessoas.
               </div>
             )}
 
@@ -201,7 +212,7 @@ export function App() {
               <AccountTable
                 key={`${view}|${query}|${sort}`}
                 accounts={shown}
-                followers={followers}
+                status={status}
                 following={following}
                 kept={kept}
                 fakes={fakes}
@@ -248,7 +259,7 @@ function describe({ batch, accounts }: { batch: Batch; accounts: Account[] }, in
   }
   const pace = `Uma conta a cada ${interval} segundos, até ${DAILY_LIMIT} por dia. Contas protegidas ficam de fora. Mantenha esta página do Instagram aberta. O Instagram pode limitar contas que fazem muitas ações seguidas.`;
   return batch === 'non_followers'
-    ? { title: `Deixar de seguir ${plural(accounts.length)}?`, text: `Só quem não segue você, conferido de novo antes de cada ação. ${pace}`, action: 'Começar' }
+    ? { title: `Deixar de seguir ${plural(accounts.length)}?`, text: `Só quem o Instagram confirmou que não segue você, conferido de novo antes de cada ação. ${pace}`, action: 'Começar' }
     : { title: `Deixar de seguir todas as ${plural(accounts.length)}?`, text: `Isso inclui quem segue você. ${pace}`, action: 'Deixar de seguir todos', typed: String(accounts.length) };
 }
 
@@ -280,6 +291,26 @@ function IntervalField({ value, disabled, onChange }: { value: number; disabled:
       />
       segundos
     </label>
+  );
+}
+
+function CheckProgress({ checking, onStop }: { checking: Checking; onStop: () => void }) {
+  const { total, done, waitingUntil } = checking;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const waiting = waitingUntil === null ? 0 : Math.max(0, Math.ceil((waitingUntil - now) / 1000));
+  return (
+    <section className="run checking card" role="status">
+      <div>
+        <strong>Conferindo no Instagram, pessoa por pessoa</strong>
+        <span>{waiting > 0 ? `O Instagram pediu uma pausa. Continuo em ${waiting} s` : `${done.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')}`}</span>
+      </div>
+      <button type="button" className="button ghost" onClick={onStop}><Icon name="stop" /> Parar</button>
+      <div className="track"><i style={{ width: `${(done / total) * 100}%` }} /></div>
+    </section>
   );
 }
 

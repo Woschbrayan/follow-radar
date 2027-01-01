@@ -56,6 +56,10 @@ export interface Scan {
   finishedAt: number;
   /** False when a list came back clearly shorter than the profile total. */
   complete: boolean;
+  /** Accounts Instagram confirmed, one by one, that do not follow the viewer. */
+  notFollowing?: string[];
+  /** Followers of an earlier scan that are absent now and still need confirmation. */
+  missing?: Account[];
 }
 
 export interface LostFollower {
