@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FakeEstimate } from '../core/fake';
+import type { Sort, SortColumn } from '../core/sort';
 import type { Account } from '../core/types';
 import { Avatar } from './Avatar';
 import { Icon } from './icons';
@@ -12,6 +13,8 @@ interface Props {
   following: ReadonlySet<string>;
   kept: ReadonlySet<string>;
   fakes: ReadonlyMap<string, FakeEstimate>;
+  sort: Sort;
+  onSort: (column: SortColumn) => void;
   noticedAt: ReadonlyMap<string, number> | null;
   busy: boolean;
   empty: string;
@@ -21,7 +24,7 @@ interface Props {
 }
 
 /** Mount with a new `key` when the list changes, so it starts again from the first rows. */
-export function AccountTable({ accounts, followers, following, kept, fakes, noticedAt, busy, empty, onExplain, onToggleKept, onUnfollow }: Props) {
+export function AccountTable({ accounts, followers, following, kept, fakes, sort, onSort, noticedAt, busy, empty, onExplain, onToggleKept, onUnfollow }: Props) {
   const [visible, setVisible] = useState(STEP);
   const end = useRef<HTMLDivElement>(null);
   const hasMore = visible < accounts.length;
@@ -41,10 +44,10 @@ export function AccountTable({ accounts, followers, following, kept, fakes, noti
         <thead>
           <tr>
             <th className="col-index">#</th>
-            <th>Perfil</th>
-            <th className="col-name">Nome</th>
-            <th>{noticedAt ? 'Percebido em' : 'Segue você'}</th>
-            <th>Chance de fake</th>
+            <SortHeader column="username" label="Perfil" sort={sort} onSort={onSort} />
+            <SortHeader column="name" label="Nome" sort={sort} onSort={onSort} className="col-name" />
+            {noticedAt ? <th>Percebido em</th> : <SortHeader column="follows" label="Segue você" sort={sort} onSort={onSort} />}
+            <SortHeader column="fake" label="Chance de fake" sort={sort} onSort={onSort} />
             <th className="col-actions">Ação</th>
           </tr>
         </thead>
@@ -109,5 +112,25 @@ export function AccountTable({ accounts, followers, following, kept, fakes, noti
       </table>
       {hasMore && <div ref={end} className="more">Carregando mais contas…</div>}
     </div>
+  );
+}
+
+interface SortHeaderProps {
+  column: SortColumn;
+  label: string;
+  sort: Sort;
+  onSort: (column: SortColumn) => void;
+  className?: string;
+}
+
+function SortHeader({ column, label, sort, onSort, className }: SortHeaderProps) {
+  const direction = sort === `${column}:asc` ? 'ascending' : sort === `${column}:desc` ? 'descending' : 'none';
+  return (
+    <th className={className} aria-sort={direction}>
+      <button type="button" className={`sort ${direction === 'none' ? '' : 'active'}`} title={`Ordenar por ${label.toLowerCase()}`} onClick={() => onSort(column)}>
+        {label}
+        <Icon name={direction === 'none' ? 'sort' : direction === 'ascending' ? 'up' : 'down'} />
+      </button>
+    </th>
   );
 }

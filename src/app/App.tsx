@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toCsv } from '../core/csv';
 import { estimateFake, SUSPICIOUS_FROM } from '../core/fake';
 import { followerIds, search } from '../core/lists';
+import { isSort, nextSort, SORT_LABELS, sortAccounts, type Sort } from '../core/sort';
 import type { Account } from '../core/types';
 import { DAILY_LIMIT, MAX_INTERVAL_S, MIN_INTERVAL_S } from '../core/unfollow';
 import { AccountTable } from './AccountTable';
@@ -12,6 +13,7 @@ import { Icon } from './icons';
 import { ScanView } from './ScanView';
 import { isExtension } from '../platform/env';
 import { toggleModal } from '../platform/host';
+import { load, save } from '../platform/storage';
 import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
 
 type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'fakes' | 'protected';
@@ -32,6 +34,7 @@ export function App() {
   const { scan, lost, kept, run, progress, busy, notice, notFollowingBack } = analyzer;
   const [view, setView] = useState<View>('following');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<Sort>('default');
   const [explained, setExplained] = useState<Account | null>(null);
   const [pending, setPending] = useState<{ batch: Batch; accounts: Account[] } | null>(null);
 
@@ -46,6 +49,15 @@ export function App() {
     [people, analyzer.profiles],
   );
   const noticedAt = useMemo(() => new Map(lost.map((entry) => [entry.account.id, entry.noticedAt])), [lost]);
+
+  useEffect(() => {
+    void load('sort').then((saved) => isSort(saved) && setSort(saved));
+  }, []);
+
+  const changeSort = (next: Sort) => {
+    setSort(next);
+    void save('sort', next);
+  };
 
   useEffect(() => {
     if (!isExtension || pending || explained) return;
@@ -66,13 +78,14 @@ export function App() {
       .sort((a, b) => fakes.get(b.id)!.percent - fakes.get(a.id)!.percent),
     protected: (scan?.following ?? []).filter((account) => kept.has(account.id)),
   };
-  const shown = search(lists[view], query);
+  const facts = { followsYou: (id: string) => followers.has(id), fakePercent: (id: string) => fakes.get(id)!.percent };
+  const shown = sortAccounts(search(lists[view], query), sort, facts);
   const fakeFollowers = lists.fakes.filter((account) => followers.has(account.id)).length;
   const fakeShare = followers.size ? Math.round((fakeFollowers / followers.size) * 100) : 0;
   const removable = (accounts: Account[]) => accounts.filter((account) => !kept.has(account.id));
 
   const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([toCsv(shown, { followsYou: (id) => followers.has(id), fakePercent: (id) => fakes.get(id)!.percent })], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([toCsv(shown, facts)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `follow-radar-${view.replace('_', '-')}.csv`;
@@ -172,18 +185,28 @@ export function App() {
                     </button>
                   ))}
                 </nav>
+                <span className="count muted">{plural(shown.length)}</span>
+                <label className="order">
+                  <Icon name="sort" />
+                  <span>Ordenar por</span>
+                  <select value={sort} onChange={(event) => isSort(event.target.value) && changeSort(event.target.value)}>
+                    {Object.entries(SORT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
                 <label className="search">
                   <Icon name="search" />
                   <input type="search" placeholder="Buscar conta" aria-label="Buscar por usuário ou nome" value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
               </div>
               <AccountTable
-                key={`${view}|${query}`}
+                key={`${view}|${query}|${sort}`}
                 accounts={shown}
                 followers={followers}
                 following={following}
                 kept={kept}
                 fakes={fakes}
+                sort={sort}
+                onSort={(column) => changeSort(nextSort(sort, column))}
                 onExplain={setExplained}
                 noticedAt={view === 'lost' ? noticedAt : null}
                 busy={busy}

@@ -4,7 +4,7 @@ Chrome extension by [Wosch Software](https://woschsoftware.com) that shows who d
 
 ## Features
 
-- Lists for following, not following back, followers, lost followers and protected accounts, with search.
+- Lists for following, not following back, followers, lost followers and protected accounts, with search and sorting.
 - Lost followers: each complete scan is compared with the previous one.
 - Unfollow one account, everyone who does not follow back, or everyone.
 - Estimated chance of each account being fake, with the reasons. It is a heuristic over visible signals, not proof.

@@ -23,7 +23,7 @@
 * { box-sizing: border-box; }
 /* Chrome sets its own font and a 75% size on the body of extension pages. */
 body { margin: 0; font: inherit; overscroll-behavior: contain; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 a { color: var(--blue); }
@@ -139,10 +139,19 @@ main > * { min-width: 0; }
 
 .list { overflow: hidden; }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; }
-.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #edf0f5; overflow-x: auto; }
-.tabs button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tabs { flex: 1 1 100%; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #edf0f5; overflow-x: auto; }
+.tabs button { flex: 1 0 auto; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 .tabs button span { color: var(--muted); font-weight: 500; }
 .tabs button.active { background: var(--card); color: var(--blue); }
+.count { margin-right: auto; padding-left: 6px; font-variant-numeric: tabular-nums; }
+.order { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 6px 0 12px; border: 1px solid #dce3ed; border-radius: 10px; color: var(--muted); white-space: nowrap; }
+.order select { min-width: 0; min-height: 38px; padding: 0 4px; border: 0; background: none; color: var(--ink); font-weight: 650; cursor: pointer; outline: 0; }
+.order:focus-within { outline: 2px solid var(--blue); }
+.sort { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; margin: 0 -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; white-space: nowrap; }
+.sort .icon { width: 15px; height: 15px; opacity: .45; }
+.sort:hover { background: #e9eef6; color: var(--ink); }
+.sort.active { color: var(--blue); }
+.sort.active .icon { opacity: 1; }
 .search { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; max-width: 320px; min-height: 42px; padding: 0 12px; border: 1px solid #dce3ed; border-radius: 10px; color: var(--muted); }
 .search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); outline: 0; }
 .search:focus-within { outline: 2px solid var(--blue); }
@@ -202,7 +211,9 @@ dialog p { margin: 0 0 20px; color: var(--muted); }
   .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .welcome { padding: 26px; margin-block: 12px; }
   .welcome h1 { font-size: 27px; }
-  .toolbar .button { flex: 1 1 auto; }
+  .toolbar .button, .order { flex: 1 1 auto; }
+  .order select { flex: 1; min-width: 0; }
+  .search { max-width: none; }
   .scan { grid-template-columns: 1fr; gap: 26px; padding: 24px; }
   .scan h1 { font-size: 24px; }
   .radar { max-width: 270px; margin-inline: auto; }

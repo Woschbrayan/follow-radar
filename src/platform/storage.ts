@@ -1,4 +1,5 @@
 import type { LostFollower, ProfileDetails, Scan } from '../core/types';
+import type { Sort } from '../core/sort';
 import { isExtension } from './env';
 
 export interface Daily {
@@ -10,6 +11,7 @@ export interface Daily {
 interface Schema {
   lastViewer: string;
   interval: number;
+  sort: Sort;
   [scan: `scan:${string}`]: Scan;
   [lost: `lost:${string}`]: LostFollower[];
   [kept: `protected:${string}`]: string[];
