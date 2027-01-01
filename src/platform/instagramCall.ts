@@ -1,11 +1,12 @@
 export type Operation =
-  | { type: 'viewer' }
+  | { type: 'username' }
+  | { type: 'profile'; username: string }
   | { type: 'page'; kind: 'followers' | 'following'; cursor: string | null }
   | { type: 'friendship'; accountId: string }
   | { type: 'unfollow'; accountId: string };
 
 export type CallResult =
-  | { type: 'response'; status: number; body: unknown; redirectedToLogin: boolean }
+  | { type: 'response'; viewerId: string; status: number; body: unknown; redirectedToLogin: boolean }
   | { type: 'signed_out' }
   | { type: 'account_changed' }
   | { type: 'network' };
@@ -27,12 +28,16 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
     // Public id of the Instagram web app, the same for everyone.
     'X-IG-App-ID': '936619743392459',
     'X-Requested-With': 'XMLHttpRequest',
+    'X-CSRFToken': cookie('csrftoken'),
   };
   let method = 'GET';
   let path: string;
   switch (operation.type) {
-    case 'viewer':
-      path = `/api/v1/users/${viewerId}/info/`;
+    case 'username':
+      path = '/api/v1/accounts/edit/web_form_data/';
+      break;
+    case 'profile':
+      path = `/api/v1/users/web_profile_info/?${new URLSearchParams({ username: operation.username })}`;
       break;
     case 'page': {
       const query = new URLSearchParams({ count: '50' });
@@ -46,7 +51,6 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
     case 'unfollow':
       method = 'POST';
       path = `/api/v1/friendships/destroy/${operation.accountId}/`;
-      headers['X-CSRFToken'] = cookie('csrftoken');
       headers['Content-Type'] = 'application/x-www-form-urlencoded';
       break;
   }
@@ -62,6 +66,7 @@ export async function instagramCall(operation: Operation, expectedViewerId: stri
     }
     return {
       type: 'response',
+      viewerId,
       status: response.status,
       body,
       redirectedToLogin: new URL(response.url).pathname.startsWith('/accounts/login'),

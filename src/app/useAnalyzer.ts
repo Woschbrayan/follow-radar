@@ -7,6 +7,8 @@ import { DAILY_LIMIT, DEFAULT_INTERVAL_S, clampInterval, runUnfollow, type Outco
 import { chromeGateway } from '../platform/chromeGateway';
 import { demoGateway } from '../platform/demoGateway';
 import { isExtension } from '../platform/env';
+import { showWorking } from '../platform/host';
+import { exclusively } from '../platform/lock';
 import { countUnfollow, load, save, unfollowedToday } from '../platform/storage';
 import { sleep } from '../platform/timer';
 
@@ -79,6 +81,11 @@ export function useAnalyzer() {
 
   const busy = progress !== null || run !== null;
 
+  // The modal can be closed while work goes on, so the toolbar icon shows it is still running.
+  useEffect(() => {
+    if (isExtension) void showWorking(busy);
+  }, [busy]);
+
   useEffect(() => {
     if (!busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -86,7 +93,7 @@ export function useAnalyzer() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
 
-  const analyze = useCallback(async () => {
+  const startScan = useCallback(async () => {
     if (control.current) return;
     const controller = (control.current = new AbortController());
     setNotice(null);
@@ -129,7 +136,7 @@ export function useAnalyzer() {
     } catch (error) {
       if (!isAbort(error)) console.error(error);
       setNotice(
-        isAbort(error) ? { tone: 'info', text: 'Análise pausada. O que já foi lido está guardado nesta aba.' } : { tone: 'error', text: messageOf(error) },
+        isAbort(error) ? { tone: 'info', text: 'Análise pausada. Continue quando quiser, sem recarregar a página.' } : { tone: 'error', text: messageOf(error) },
       );
     } finally {
       control.current = null;
@@ -138,7 +145,7 @@ export function useAnalyzer() {
     }
   }, [showKept, showScan]);
 
-  const unfollow = useCallback(
+  const startUnfollow = useCallback(
     async (batch: Batch, accounts: Account[]) => {
       const current = scanRef.current;
       if (!current || control.current) return;
@@ -195,6 +202,12 @@ export function useAnalyzer() {
     },
     [interval, showScan],
   );
+
+  const alone = useCallback(async (work: () => Promise<void>) => {
+    if (!(await exclusively(work))) setNotice({ tone: 'error', text: 'O Follow Radar já está trabalhando em outra aba do Instagram.' });
+  }, []);
+  const analyze = useCallback(() => alone(startScan), [alone, startScan]);
+  const unfollow = useCallback((batch: Batch, accounts: Account[]) => alone(() => startUnfollow(batch, accounts)), [alone, startUnfollow]);
 
   const stop = useCallback(() => control.current?.abort(), []);
 

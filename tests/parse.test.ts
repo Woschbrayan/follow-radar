@@ -33,6 +33,10 @@ describe('parse', () => {
     expect(run).toThrow(expect.objectContaining({ kind }));
   });
 
+  it('names the refused step', () => {
+    expect(() => unwrap({ status: 429, body: null, redirectedToLogin: false }, 'seguidores')).toThrow('(seguidores 429)');
+  });
+
   it('only accepts an unfollow Instagram confirms', () => {
     expect(() => assertUnfollowed({ friendship_status: { following: false } })).not.toThrow();
     expect(() => assertUnfollowed({ status: 'ok' })).toThrow();

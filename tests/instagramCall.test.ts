@@ -35,6 +35,6 @@ describe('instagramCall', () => {
 
   it('reports a signed-out browser', async () => {
     vi.stubGlobal('document', { cookie: '' });
-    expect(await instagramCall({ type: 'viewer' }, null)).toEqual({ type: 'signed_out' });
+    expect(await instagramCall({ type: 'username' }, null)).toEqual({ type: 'signed_out' });
   });
 });

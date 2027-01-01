@@ -17,7 +17,7 @@ Lists are stored only in the browser. There is no server, account or analytics.
 1. Download `follow-radar.zip` from the latest release and unzip it, or run `npm install && npm run build` and use `dist/`.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the folder.
-4. Sign in to instagram.com, then click the Follow Radar icon.
+4. Sign in to instagram.com, then click the Follow Radar icon. It opens as a modal on the Instagram page.
 
 ## How it works
 
@@ -26,9 +26,9 @@ Lists are stored only in the browser. There is no server, account or analytics.
 | `src/core` | Scan, comparison, batch rules and response parsing. No browser APIs, fully unit tested. |
 | `src/platform` | Instagram tab access, storage and timers. |
 | `src/app` | React interface. |
-| `src/background.ts` | Opens the analyzer tab. |
+| `src/background.ts` | Opens the modal on the Instagram page. |
 
-Requests run inside an instagram.com tab with the session already open there. The extension never asks for or stores the password.
+The modal is an extension page in an iframe, isolated from Instagram's own code. Closing it only hides it, so work in progress continues. Requests run in the same tab with the session already open there. The extension never asks for or stores the password.
 
 Safeguards for bulk actions:
 

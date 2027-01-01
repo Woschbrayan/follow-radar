@@ -8,6 +8,8 @@ import { AccountTable } from './AccountTable';
 import { Avatar } from './Avatar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './icons';
+import { isExtension } from '../platform/env';
+import { toggleModal } from '../platform/host';
 import { useAnalyzer, type Batch, type Run } from './useAnalyzer';
 
 type View = 'following' | 'non_followers' | 'followers' | 'lost' | 'protected';
@@ -32,6 +34,13 @@ export function App() {
   const followers = useMemo(() => new Set(scan?.followers.map((account) => account.id)), [scan]);
   const following = useMemo(() => new Set(scan?.following.map((account) => account.id)), [scan]);
   const noticedAt = useMemo(() => new Map(lost.map((entry) => [entry.account.id, entry.noticedAt])), [lost]);
+
+  useEffect(() => {
+    if (!isExtension || pending) return;
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && void toggleModal();
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [pending]);
 
   if (!analyzer.ready) return null;
 
@@ -70,19 +79,25 @@ export function App() {
           <span><b>Follow</b> Radar</span>
           <small>por Wosch Software</small>
         </div>
-        {scan && (
-          <div className="viewer">
-            <Avatar url={scan.viewer.avatar} name={scan.viewer.username} />
-            <span>@{scan.viewer.username}</span>
-          </div>
-        )}
+        <div className="viewer">
+          {scan?.viewer.username && (
+            <>
+              <Avatar url={scan.viewer.avatar} name={scan.viewer.username} />
+              <span>@{scan.viewer.username}</span>
+            </>
+          )}
+          {isExtension && (
+            <button type="button" className="icon-button" aria-label="Fechar Follow Radar" title={busy ? 'Fechar. O trabalho continua nesta página' : 'Fechar'} onClick={toggleModal}>
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
       </header>
 
       <main>
         {notice && (
           <div className={`notice ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
             <span>{notice.text}</span>
-            {notice.tone === 'error' && <a href="https://www.instagram.com/" target="_blank" rel="noreferrer">Abrir Instagram</a>}
             <button type="button" className="icon-button plain" aria-label="Fechar aviso" onClick={analyzer.dismissNotice}><Icon name="close" /></button>
           </div>
         )}
@@ -92,7 +107,7 @@ export function App() {
         ) : !scan ? (
           <section className="welcome card">
             <h1>Descubra quem não segue você de volta</h1>
-            <p>Deixe o Instagram conectado neste navegador e clique em analisar. Suas listas ficam salvas só neste computador.</p>
+            <p>A análise usa a conta que está aberta nesta página. Suas listas ficam salvas só neste computador.</p>
             <button type="button" className="button primary large" onClick={analyzer.analyze}>
               <Icon name="search" /> {analyzer.canResume ? 'Continuar análise' : 'Analisar meu Instagram'}
             </button>
@@ -177,7 +192,7 @@ function describe({ batch, accounts }: { batch: Batch; accounts: Account[] }, in
     const name = accounts[0]!.username;
     return { title: `Deixar de seguir @${name}?`, text: 'Se a conta for privada, você precisará pedir para seguir de novo.', action: 'Deixar de seguir' };
   }
-  const pace = `Uma conta a cada ${interval} segundos, até ${DAILY_LIMIT} por dia. Contas protegidas ficam de fora. Mantenha esta aba aberta. O Instagram pode limitar contas que fazem muitas ações seguidas.`;
+  const pace = `Uma conta a cada ${interval} segundos, até ${DAILY_LIMIT} por dia. Contas protegidas ficam de fora. Mantenha esta página do Instagram aberta. O Instagram pode limitar contas que fazem muitas ações seguidas.`;
   return batch === 'non_followers'
     ? { title: `Deixar de seguir ${plural(accounts.length)}?`, text: `Só quem não segue você, conferido de novo antes de cada ação. ${pace}`, action: 'Começar' }
     : { title: `Deixar de seguir todas as ${plural(accounts.length)}?`, text: `Isso inclui quem segue você. ${pace}`, action: 'Deixar de seguir todos', typed: String(accounts.length) };
@@ -217,8 +232,8 @@ function ScanProgress({ progress, onStop }: { progress: Checkpoint; onStop: () =
   const { viewer } = progress;
   return (
     <section className="welcome card" aria-busy="true">
-      <h1>{viewer.username ? `Analisando @${viewer.username}` : 'Abrindo o Instagram'}</h1>
-      <p>Leva alguns minutos em contas grandes. Mantenha esta aba e a do Instagram abertas.</p>
+      <h1>{viewer.username ? `Analisando @${viewer.username}` : 'Analisando sua conta'}</h1>
+      <p>Leva alguns minutos em contas grandes. Você pode fechar esta janela, mas mantenha a página do Instagram aberta.</p>
       <Bar label="Seguidores" value={progress.followers.length} total={viewer.followerCount} finished={progress.kind === 'following'} />
       <Bar label="Seguindo" value={progress.following.length} total={viewer.followingCount} finished={false} />
       <button type="button" className="button ghost" onClick={onStop}><Icon name="stop" /> Parar</button>

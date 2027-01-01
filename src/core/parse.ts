@@ -15,15 +15,16 @@ const asText = (value: unknown): string => (typeof value === 'string' ? value : 
 const asCount = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
 /** Returns the JSON body, or throws the reason Instagram refused the request. */
-export function unwrap(response: RawResponse): Json {
+export function unwrap(response: RawResponse, step = ''): Json {
+  const detail = [step, response.status].filter(Boolean).join(' ');
   const body = asObject(response.body);
   const message = asText(body.message).toLowerCase();
-  if (message.includes('checkpoint') || message.includes('challenge') || body.checkpoint_url) throw new IgError('challenge');
+  if (message.includes('checkpoint') || message.includes('challenge') || body.checkpoint_url) throw new IgError('challenge', detail);
   if (response.status === 429 || message.includes('wait a few minutes') || message.includes('feedback_required') || body.spam === true) {
-    throw new IgError('rate_limit');
+    throw new IgError('rate_limit', detail);
   }
-  if (response.redirectedToLogin || response.status === 401 || message.includes('login_required')) throw new IgError('login');
-  if (response.status !== 200 || !response.body || body.status === 'fail') throw new IgError('unexpected');
+  if (response.redirectedToLogin || response.status === 401 || message.includes('login_required')) throw new IgError('login', detail);
+  if (response.status !== 200 || !response.body || body.status === 'fail') throw new IgError('unexpected', detail);
   return body;
 }
 
@@ -52,16 +53,23 @@ export function parsePage(body: Json): Page {
   };
 }
 
+export function parseUsername(body: Json): string {
+  const username = asText(asObject(body.form_data).username);
+  if (!username) throw new IgError('unexpected');
+  return username;
+}
+
+/** Reads the profile the way Instagram's own website receives it. */
 export function parseViewer(body: Json): Viewer {
-  const user = asObject(body.user);
+  const user = asObject(asObject(body.data).user);
   const account = parseAccount(user);
   if (!account) throw new IgError('unexpected');
   return {
     id: account.id,
     username: account.username,
     avatar: account.avatar,
-    followerCount: asCount(user.follower_count),
-    followingCount: asCount(user.following_count),
+    followerCount: asCount(asObject(user.edge_followed_by).count),
+    followingCount: asCount(asObject(user.edge_follow).count),
   };
 }
 
