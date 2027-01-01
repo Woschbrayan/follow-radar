@@ -52,6 +52,9 @@ describe('parse', () => {
     expect(foundInSearch(people(2), account('p1'))).toBe(true);
     expect(foundInSearch(people(0), account('x'))).toBe(false);
     expect(() => foundInSearch(people(25), account('x'))).toThrow();
+    // "p" is short but the results are about it: the term was used.
+    expect(foundInSearch(people(25), { id: 'z', username: 'p' })).toBe(false);
+    expect(foundInSearch({ ...people(25), cursor: 'more' }, { id: 'z', username: 'p' })).toBeNull();
   });
 
   it('only accepts an unfollow Instagram confirms', () => {

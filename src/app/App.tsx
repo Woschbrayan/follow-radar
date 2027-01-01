@@ -132,6 +132,7 @@ export function App() {
           <small>por Wosch Software</small>
         </div>
         <div className="viewer">
+          <button type="button" className="link" onClick={showDiagnostics}>Diagnóstico</button>
           {scan?.viewer.username && (
             <>
               <Avatar url={scan.viewer.avatar} name={scan.viewer.username} />
@@ -188,7 +189,7 @@ export function App() {
             ) : (
               unconfirmed.length > 0 && !run && (
                 <div className="notice warning" role="status">
-                  <span>{plural(unconfirmed.length)} sem resposta do Instagram. Tente de novo ou abra o diagnóstico no fim da página.</span>
+                  <span>{plural(unconfirmed.length)} sem resposta do Instagram. Tente de novo ou abra o diagnóstico no topo.</span>
                   <button type="button" className="button ghost push" disabled={busy} onClick={analyzer.check}>Tentar de novo</button>
                 </div>
               )
@@ -250,7 +251,6 @@ export function App() {
             <p className="footnote">Última análise em {new Date(scan.finishedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Follow Radar não tem vínculo com o Instagram ou a Meta.</p>
           </>
         )}
-        {!progress && <button type="button" className="link" onClick={showDiagnostics}>Algo errado? Abrir diagnóstico</button>}
       </main>
 
       {diagnostics !== null && <DiagnosticsDialog text={diagnostics} onClose={() => setDiagnostics(null)} />}

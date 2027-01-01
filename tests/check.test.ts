@@ -76,6 +76,18 @@ describe('follow status', () => {
     expect([result, error]).toEqual([['unknown', 'not_following'], null]);
   });
 
+  it('goes on past any number of unsettled searches', async () => {
+    const ids = ['m', 'n', 'o', 'p', 'q', 'r', 's', 'a', 'x'];
+    const refused = async () => Promise.reject(new IgError('unexpected'));
+    const { result, error } = await check(scanOf([], ids), {
+      followedBy: refused,
+      friendship: refused,
+      searchFollower: async (_viewer, item) => (item.id === 'a' ? true : item.id === 'x' ? false : null),
+    });
+    expect(error).toBeNull();
+    expect(result).toEqual([...Array<string>(7).fill('unknown'), 'follows', 'not_following']);
+  });
+
   it('waits when asked to slow down', async () => {
     let refused = false;
     const { result, sleep } = await check(scanOf([], ['x']), {

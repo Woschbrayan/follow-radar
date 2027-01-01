@@ -83,29 +83,32 @@ export async function runCheck({ gateway, scan, sleep, signal, onAnswer, onWait,
 
   // Two independent answers: the relationship itself and a search in the viewer's own followers.
   // "Follows you" from either one settles it; "does not follow" needs every source that answered to agree.
-  const sources = [
-    { refusals: 0, ask: async (account: Account) => (await gateway.friendship(viewerId, account.id)).followedBy },
-    { refusals: 0, ask: (account: Account) => gateway.searchFollower(viewerId, account) },
+  const sources: { refusals: number; ask: (account: Account) => Promise<boolean | null> }[] = [
+    { refusals: 0, ask: async (account) => (await gateway.friendship(viewerId, account.id)).followedBy },
+    { refusals: 0, ask: (account) => gateway.searchFollower(viewerId, account) },
   ];
 
-  async function followsViewer(account: Account): Promise<boolean> {
+  async function followsViewer(account: Account): Promise<boolean | null> {
     let answered = false;
+    let unsettled = false;
     let failure: unknown = new IgError('unexpected');
     for (const source of sources) {
       if (source.refusals >= GIVE_UP_SOURCE_AFTER) continue;
       try {
         const follows = await patiently(() => source.ask(account));
         source.refusals = 0;
-        answered = true;
         if (follows) return true;
+        if (follows === null) unsettled = true;
+        else answered = true;
       } catch (error) {
         if (!isUnanswered(error)) throw error;
         source.refusals += 1;
         failure = error;
       }
     }
-    if (!answered) throw failure;
-    return false;
+    if (answered) return false;
+    if (unsettled) return null;
+    throw failure;
   }
 
   let failures = 0;
@@ -114,7 +117,7 @@ export async function runCheck({ gateway, scan, sleep, signal, onAnswer, onWait,
       const follows = await followsViewer(account);
       failures = 0;
       signal.throwIfAborted();
-      await onAnswer(account, follows);
+      if (follows !== null) await onAnswer(account, follows);
     } catch (error) {
       if (!isUnanswered(error)) throw error;
       // A single deleted account must not stop the others; a series means Instagram is not answering.

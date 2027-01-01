@@ -1,4 +1,5 @@
 import { IgError } from './errors';
+import { search } from './lists';
 import type { Account, Friendship, Page, ProfileDetails, Viewer } from './types';
 
 type Json = Record<string, unknown>;
@@ -98,12 +99,13 @@ export function parseFollowedBy(body: Json, asked: string[]): Set<string> {
   return new Set(answers.filter(([, answer]) => answer).map(([id]) => id));
 }
 
-/** Whether the search in the followers list found this account. */
-export function foundInSearch(page: Page, { id, username }: Pick<Account, 'id' | 'username'>): boolean {
+/** Whether the search in the followers list found this account; null when the result does not settle it. */
+export function foundInSearch(page: Page, { id, username }: Pick<Account, 'id' | 'username'>): boolean | null {
   if (page.accounts.some((account) => account.id === id || account.username === username)) return true;
-  // A full username matches very few people. A long result means the search term was ignored.
-  if (page.cursor !== null || page.accounts.length >= 10) throw new IgError('unexpected');
-  return false;
+  const related = search(page.accounts, username).length;
+  // Short usernames match many people. A long result about other people means the term was ignored.
+  if (page.accounts.length >= 10 && related < page.accounts.length / 2) throw new IgError('unexpected');
+  return page.cursor === null ? false : null;
 }
 
 /** Instagram may answer 200 without applying the action, so the returned state is what counts. */
